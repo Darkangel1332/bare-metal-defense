@@ -1,0 +1,5 @@
+*.bak.html
+*.backup.html
+*.doubled.*
+/tmp/
+.DS_Store

@@ -1,0 +1,3178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bare Metal Defense</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #19222c;
+    --accent: #38bdf8;
+    --watts: #facc15;
+    --danger: #f87171;
+    --ok: #4ade80;
+    --text: #e2e8f0;
+  }
+  * { box-sizing: border-box; font-family: "Courier New", monospace; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+    user-select: none;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 22px;
+    letter-spacing: 2px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  .hud {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--panel);
+    padding: 10px 14px;
+    border: 2px solid #2b3a4a;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    width: 900px;
+    max-width: 98vw;
+    flex-wrap: wrap;
+  }
+  .stat {
+    font-weight: bold;
+    padding: 4px 10px;
+    border-radius: 5px;
+    background: #0d1217;
+    border: 1px solid #2b3a4a;
+    font-size: 13px;
+  }
+  .stat.watts { color: var(--watts); }
+  .stat.wave { color: var(--accent); }
+  .stat.best { color: #c084fc; }
+  .stat.hp { color: var(--ok); }
+  .cards { display: flex; gap: 8px; margin-left: auto; }
+  .card {
+    background: #101820;
+    border: 2px solid #334155;
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    text-align: left;
+    transition: transform 0.1s, border-color 0.1s;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .card.selected { border-color: var(--watts); background: #1e293b; }
+  .card .cost { color: var(--watts); font-weight: bold; }
+  .stage {
+    position: relative;
+    width: 900px;
+    max-width: 98vw;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 3px solid #2b3a4a;
+    border-radius: 6px;
+    background: #111820;
+    cursor: crosshair;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10, 14, 20, 0.84);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    gap: 12px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 {
+    margin: 0;
+    font-size: 36px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  .overlay.gameover h2 { color: var(--danger); }
+  .overlay p {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 14px;
+    max-width: 560px;
+    line-height: 1.5;
+  }
+  .record-badge {
+    color: var(--watts);
+    font-weight: bold;
+    font-size: 15px;
+    border: 1px solid var(--watts);
+    padding: 4px 12px;
+    border-radius: 4px;
+    background: rgba(250, 204, 21, 0.12);
+  }
+  button.primary-btn {
+    background: var(--accent);
+    color: #081018;
+    border: none;
+    padding: 10px 26px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    cursor: pointer;
+    text-transform: uppercase;
+    margin-top: 6px;
+  }
+  button.primary-btn:hover { background: #7dd3fc; }
+  .controls {
+    margin-top: 8px;
+    font-size: 12px;
+    color: #94a3b8;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  button.btn {
+    background: #1e293b;
+    color: var(--text);
+    border: 1px solid #475569;
+    padding: 5px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  button.btn:hover { border-color: var(--accent); }
+  button.btn.muted { color: #f87171; border-color: #7f1d1d; }
+  button.btn.paused-active { color: var(--watts); border-color: var(--watts); }
+</style>
+</head>
+<body>
+
+<h1>Bare Metal Defense</h1>
+
+<div class="hud">
+  <div class="stat watts">⚡ Watts: <span id="wattsVal">150</span></div>
+  <div class="stat wave">Wave: <span id="waveVal">1</span></div>
+  <div class="stat best">Best: <span id="bestVal">1</span></div>
+  <div class="stat hp">Rack HP: <span id="hpVal">5</span></div>
+
+  <div class="cards" id="unitCards">
+    <button class="card selected" data-type="marcus">
+      <strong>Marcus (Turret)</strong><br>
+      <span class="cost">100 W</span> · Rapid Packets
+    </button>
+    <button class="card" data-type="rack_node">
+      <strong>Rack Node</strong><br>
+      <span class="cost">50 W</span> · +15 W (25 @ R6)
+    </button>
+    <button class="card" data-type="firewall">
+      <strong>Firewall</strong><br>
+      <span class="cost">75 W</span> · Heavy Tank
+    </button>
+    <button class="card" data-type="gpu">
+      <strong>GPU Accel</strong><br>
+      <span class="cost">400 W</span> · Burst DPS
+    </button>
+    <button class="card" data-type="pihole">
+      <strong>Pi-Hole DNS</strong><br>
+      <span class="cost">125 W</span> · Slow + DOT
+    </button>
+    <button class="card" data-type="cooler">
+      <strong>Cooler</strong><br>
+      <span class="cost">75 W</span> · Aura Haste + Slow
+    </button>
+    <button class="card" data-type="jarvis">
+      <strong>Jarvis Mower</strong><br>
+      <span class="cost">300 W</span> · Lane Sweep
+    </button>
+    <button class="card" data-type="swap" style="border-color:#f87171;">
+      <strong>⇄ Swap / Sell</strong><br>
+      <span class="cost" style="color:#f87171;">75% Back</span> · Remove
+    </button>
+  </div>
+</div>
+
+<div class="stage">
+  <canvas id="gameCanvas" width="900" height="500"></canvas>
+
+  <div class="overlay" id="startOverlay">
+    <h2>Bare Metal Defense</h2>
+    <p>Hold the 5×9 rack against Cloud Drones, fast Sub Drones, Paywall Shielders, and the Wave 5 CloudHome Boss.<br>
+       Deploy with left-click · Right-click to refund (50%) · <strong>Spacebar</strong> to pause.</p>
+    <div class="record-badge">Best Wave: <span id="startBestVal">1</span></div>
+    <button class="primary-btn" id="startBtn">Start Defense</button>
+  </div>
+
+  <div class="overlay hidden" id="pauseOverlay">
+    <h2>Paused</h2>
+    <p>Press <strong>Spacebar</strong> or click Resume to continue defending the rack.</p>
+    <button class="primary-btn" id="resumeBtn">Resume</button>
+  </div>
+
+  <div class="overlay gameover hidden" id="gameOverOverlay">
+    <h2>Rack Compromised</h2>
+    <p>Reached <strong>Wave <span id="finalWaveVal">1</span></strong> · Best Wave: <strong><span id="finalBestVal">1</span></strong></p>
+    <div class="record-badge hidden" id="newRecordBadge">★ NEW RECORD ★</div>
+    <button class="primary-btn" id="playAgainBtn">Play Again</button>
+  </div>
+</div>
+
+<div class="controls">
+  <span>Space: Pause · Left-click empty: Deploy · Left-click unit: Upgrade · Right-click: Refund</span>
+  <button class="btn" id="pauseBtn">Pause</button>
+  <button class="btn" id="audioBtn">Audio: ON</button>
+  <button class="btn" id="musicBtn">Music: ON</button>
+  <button class="btn" id="restartBtn">Restart</button>
+  <span id="spriteStatus">Sprites: checking ./sprites/ ...</span>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const ROWS = 5;
+const COLS = 9;
+const CELL_W = canvas.width / COLS;
+const CELL_H = canvas.height / ROWS;
+const STORAGE_KEY = "bare_metal_best_wave";
+
+// ==========================================
+// 1. RETRO ARCADE WEB AUDIO ENGINE
+// ==========================================
+let audioCtx = null;
+let audioEnabled = true;
+let musicEnabled = true;
+const playlist = [
+  "music/lock_it_down_1.mp3",
+  "music/lock_it_down_2.mp3"
+];
+let trackIdx = 0;
+const bgMusic = new Audio(playlist[trackIdx]);
+bgMusic.loop = false;
+bgMusic.volume = 0.35;
+bgMusic.addEventListener("ended", () => {
+  trackIdx = (trackIdx + 1) % playlist.length;
+  bgMusic.src = playlist[trackIdx];
+  if (musicEnabled && mode === "playing") {
+    bgMusic.play().catch(() => {});
+  }
+});
+
+function updateMusicPlayback() {
+  if (musicEnabled && mode === "playing") {
+    bgMusic.play().catch(() => {});
+  } else {
+    bgMusic.pause();
+  }
+}
+
+function unlockAudio() {
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) audioCtx = new AudioContextClass();
+  }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+
+function playTone(freqStart, freqEnd, duration, type = "square", volume = 0.08, delay = 0) {
+  if (!audioEnabled || !audioCtx) return;
+  const now = audioCtx.currentTime + delay;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freqStart, now);
+  if (freqEnd !== freqStart) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+  }
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+const sfx = {
+  deploy()     { playTone(220, 440, 0.08, "square", 0.09); playTone(440, 660, 0.08, "square", 0.08, 0.05); },
+  refund()     { playTone(520, 260, 0.1, "triangle", 0.09); },
+  shoot()      { playTone(760, 280, 0.06, "square", 0.055); },
+  hit()        { playTone(190, 95, 0.05, "sawtooth", 0.07); },
+  shieldHit()  { playTone(980, 420, 0.07, "sine", 0.08); },
+  shieldBreak(){ playTone(620, 140, 0.22, "sawtooth", 0.12); },
+  enemyDown()  { playTone(280, 90, 0.12, "sawtooth", 0.09); playTone(180, 55, 0.18, "square", 0.07, 0.04); },
+  watts()      { playTone(660, 880, 0.08, "triangle", 0.08); playTone(880, 1175, 0.1, "triangle", 0.06, 0.06); },
+  error()      { playTone(140, 110, 0.12, "sawtooth", 0.08); },
+  rackHit()    { playTone(160, 50, 0.25, "sawtooth", 0.14); playTone(110, 40, 0.25, "square", 0.1, 0.05); },
+  wave()       { playTone(330, 330, 0.1, "square", 0.08, 0); playTone(440, 440, 0.1, "square", 0.08, 0.11); playTone(660, 660, 0.22, "square", 0.08, 0.22); },
+  bossAlert()  { playTone(180, 140, 0.22, "sawtooth", 0.13, 0); playTone(140, 95, 0.35, "sawtooth", 0.14, 0.24); playTone(95, 55, 0.45, "square", 0.12, 0.56); },
+  bossDown()   { playTone(440, 880, 0.15, "square", 0.1, 0); playTone(554, 1108, 0.15, "square", 0.1, 0.14); playTone(659, 1318, 0.35, "square", 0.12, 0.28); },
+  mower()      { playTone(120, 95, 0.14, "sawtooth", 0.12, 0); playTone(95, 160, 0.22, "sawtooth", 0.11, 0.12); playTone(160, 110, 0.35, "sawtooth", 0.1, 0.3); },
+  pause()      { playTone(420, 320, 0.07, "triangle", 0.08); },
+  gameOver()   { playTone(330, 260, 0.2, "sawtooth", 0.11, 0); playTone(260, 196, 0.2, "sawtooth", 0.11, 0.18); playTone(196, 98, 0.45, "sawtooth", 0.12, 0.36); }
+};
+
+document.getElementById("musicBtn").addEventListener("click", () => {
+  musicEnabled = !musicEnabled;
+  const btn = document.getElementById("musicBtn");
+  btn.textContent = musicEnabled ? "Music: ON" : "Music: OFF";
+  btn.classList.toggle("muted", !musicEnabled);
+  updateMusicPlayback();
+});
+
+document.getElementById("audioBtn").addEventListener("click", () => {
+  audioEnabled = !audioEnabled;
+  const btn = document.getElementById("audioBtn");
+  btn.textContent = audioEnabled ? "Audio: ON" : "Audio: OFF";
+  btn.classList.toggle("muted", !audioEnabled);
+  if (audioEnabled) {
+    unlockAudio();
+    sfx.watts();
+  }
+});
+
+// ==========================================
+// 2. SPRITE LOADER (ComfyUI PNGs + Fallback)
+// ==========================================
+const SPRITE_PATHS = {
+  marcus: "sprites/marcus.png",
+  rack_node: "sprites/rack_node.png",
+  firewall: "sprites/firewall.png",
+  jarvis: "sprites/jarvis.png",
+  gpu: "sprites/gpu.png",
+  pihole: "sprites/pihole.png",
+  cloud_drone: "sprites/cloud_drone.png",
+  sub_drone: "sprites/sub_drone.png",
+  shielder: "sprites/shielder.png",
+  paywall_bot: "sprites/paywall_bot.png",
+  cloud_boss: "sprites/cloud_boss.png",
+  packet: "sprites/packet.png"
+};
+
+const sprites = {};
+let loadedCount = 0;
+const totalSprites = Object.keys(SPRITE_PATHS).length;
+
+for (const [key, path] of Object.entries(SPRITE_PATHS)) {
+  const img = new Image();
+  img.onload = () => { sprites[key] = img; loadedCount++; updateSpriteStatus(); };
+  img.onerror = () => { sprites[key] = null; updateSpriteStatus(); };
+  img.src = path;
+}
+
+function updateSpriteStatus() {
+  const el = document.getElementById("spriteStatus");
+  el.textContent = loadedCount > 0
+    ? `Sprites: ${loadedCount}/${totalSprites} loaded`
+    : `Sprites: 0/${totalSprites} (arcade fallback)`;
+}
+
+// ==========================================
+// 3. UNIT & ENEMY DEFINITIONS
+// ==========================================
+const UNIT_DEFS = {
+  marcus:    { name: "Marcus",    cost: 100, hp: 100, fireRate: 1.25, color: "#38bdf8" },
+  rack_node: { name: "Rack Node", cost: 50,  hp: 80,  wattRate: 6.0,  color: "#facc15" },
+  firewall:  { name: "Firewall",  cost: 75,  hp: 360, color: "#4ade80" },
+  jarvis:    { name: "Jarvis",    cost: 300, hp: 999, color: "#fb923c" },
+  gpu:       { name: "GPU Accel", cost: 400, hp: 110, fireRate: 0.9,  color: "#a3e635" },
+  pihole:    { name: "Pi-Hole",   cost: 125, hp: 100, fireRate: 1.5,  color: "#f43f5e" },
+  cooler:    { name: "Cooler",    cost: 75,  hp: 95,  color: "#00e5ff" }
+};
+
+const ENEMY_DEFS = {
+  cloud_drone: { name: "Cloud Drone", hp: 90,   shield: 0,   speed: 26, dmg: 18, color: "#f87171", reward: 20,  label: "CLD",  size: 24 },
+  sub_drone:   { name: "Sub Drone",   hp: 60,   shield: 0,   speed: 48, dmg: 14, color: "#fb923c", reward: 25,  label: "SUB$", size: 20 },
+  shielder:    { name: "Shielder",    hp: 150,  shield: 100, speed: 20, dmg: 22, color: "#22d3ee", reward: 45,  label: "SHLD", size: 27 },
+  paywall_bot: { name: "Paywall Bot", hp: 230,  shield: 0,   speed: 16, dmg: 28, color: "#c084fc", reward: 35,  label: "PAY$", size: 28 },
+  cloud_boss:  { name: "CloudHome CEO", hp: 950, shield: 200, speed: 10, dmg: 45, color: "#e11d48", reward: 150, label: "BOSS", size: 36 }
+};
+
+// ==========================================
+const COOLER_LEVELS = [
+  { tier: "Air Cooler", cost: 75,  speedMult: 0.83, diag: false, forward: 1, slow: 1.0,  slowTiles: 0 },
+  { tier: "AIO Liquid", cost: 65,  speedMult: 0.74, diag: true,  forward: 1, slow: 0.85, slowTiles: 2 },
+  { tier: "Cryo Loop",  cost: 110, speedMult: 0.67, diag: true,  forward: 2, slow: 0.70, slowTiles: 99 }
+];
+
+function applyCoolerAuras() {
+  for (const d of defenders) {
+    d.coolerMult = 1.0;
+    d.isCooled = false;
+  }
+  for (const c of defenders) {
+    if (c.type !== "cooler") continue;
+    const lvl = COOLER_LEVELS[(c.level || 1) - 1] || COOLER_LEVELS[0];
+    for (const t of defenders) {
+      if (t === c || t.type === "cooler") continue;
+      const dRow = Math.abs(t.row - c.row);
+      const dCol = t.col - c.col;
+      const absCol = Math.abs(dCol);
+      const ortho = (dRow === 1 && absCol === 0) || (dRow === 0 && absCol === 1);
+      const diag = dRow === 1 && absCol === 1;
+      const fwd = dRow === 0 && dCol > 0 && dCol <= lvl.forward;
+      if (ortho || (lvl.diag && diag) || fwd) {
+        t.coolerMult = Math.min(t.coolerMult, lvl.speedMult);
+        t.isCooled = true;
+      }
+    }
+  }
+}
+
+function getCoolerSlow(enemy) {
+  let slow = 1.0;
+  for (const c of defenders) {
+    if (c.type !== "cooler") continue;
+    const lvl = COOLER_LEVELS[(c.level || 1) - 1] || COOLER_LEVELS[0];
+    if (lvl.slowTiles <= 0 || enemy.row !== c.row) continue;
+    const startX = (c.col + 0.5) * CELL_W;
+    if (enemy.x >= startX && enemy.x <= startX + lvl.slowTiles * CELL_W) {
+      slow = Math.min(slow, lvl.slow);
+    }
+  }
+  return slow;
+}
+
+let overclockTimer = 0;
+let overclockCharge = 0;
+const OVERCLOCK_MAX = 100;
+
+function addOverclockCharge(amount) {
+  if (overclockTimer > 0) return;
+  overclockCharge = Math.min(OVERCLOCK_MAX, overclockCharge + amount);
+  updateOverclockBtn();
+}
+
+function triggerOverclock() {
+  if (typeof overclockUsesLeft !== "undefined" && overclockUsesLeft <= 0) {
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "OVERCLOCK EXHAUSTED — MAX 2 USES";
+      roundBannerTimer = 1.8;
+    }
+    return;
+  }
+  if (typeof overclockUsesLeft !== "undefined") overclockUsesLeft--;
+  const lm=document.getElementById("lootModal"); if((typeof paused!=="undefined"&&paused)||(typeof mode!=="undefined"&&mode!=="playing")||(lm&&lm.style.display==="flex")) return;
+  if (typeof mode !== "undefined" && mode !== "playing") return;
+  if (overclockTimer > 0 || overclockCharge < OVERCLOCK_MAX) return;
+  if (typeof defenders !== "undefined") { for (const d of defenders) { d.freezeTimer = 0; } }
+  overclockCharge = 0;
+  overclockTimer = 8.0;
+  if (typeof blackoutActive !== "undefined" && blackoutActive && typeof defenders !== "undefined" && defenders.length > 0) {
+    generatorKickTower = defenders.reduce((best, d) => ((d.damage || 0) >= (best.damage || 0) ? d : best), defenders[0]);
+    generatorKickTimer = 5.0;
+    if (typeof empPopups !== "undefined") {
+      empPopups.push({
+        x: generatorKickTower.x,
+        y: (generatorKickTower.y || 0) - 24,
+        text: "GENERATOR KICK!",
+        color: "#fde047",
+        life: 1.5
+      });
+    }
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "GENERATOR KICK! EMERGENCY LIGHTS ONLINE (5s)";
+      roundBannerTimer = 2.5;
+    }
+  }
+  if (typeof addShake === "function") addShake(7);
+  if (typeof roundBanner !== "undefined") {
+    roundBanner = "OVERCLOCK ENGAGED! 2x FIRE RATE (8s)";
+    roundBannerTimer = 2.5;
+  }
+  updateOverclockBtn();
+}
+
+
+function updateFiberBadge() {
+  const badge = document.getElementById("fiberBadge");
+  if (!badge || typeof fiberFireMult === "undefined") return;
+  const pct = Math.round(((1 / fiberFireMult) - 1) * 100);
+  if (pct > 0) {
+    badge.textContent = `FIBER +${pct}%`;
+    badge.style.display = "block";
+  } else {
+    badge.style.display = "none";
+  }
+}
+
+
+function updateCooledBadge() {
+  const badge = document.getElementById("cooledBadge");
+  if (!badge || typeof defenders === "undefined") return;
+  let count = 0;
+  for (const d of defenders) {
+    if (d.isCooled) count++;
+  }
+  if (count > 0) {
+    badge.textContent = `COOLED: ${count}`;
+    badge.style.display = "block";
+  } else {
+    badge.style.display = "none";
+  }
+}
+
+function updateOverclockBtn() {
+  const btn = document.getElementById("overclockBtn");
+  if (!btn) return;
+  if (overclockTimer > 0) {
+    btn.textContent = `OC ACTIVE (${overclockTimer.toFixed(1)}s)`;
+    btn.style.background = "#dc2626";
+    btn.style.borderColor = "#fde047";
+  } else if (overclockCharge < OVERCLOCK_MAX) {
+    const pct = Math.floor((overclockCharge / OVERCLOCK_MAX) * 100);
+    btn.textContent = `OC CHARGE ${pct}%`;
+    btn.style.background = `linear-gradient(90deg, #0284c7 ${pct}%, #1e293b ${pct}%)`;
+    btn.style.borderColor = "#475569";
+  } else {
+    btn.textContent = "OVERCLOCK READY [O]";
+    btn.style.background = "#ea580c";
+    btn.style.borderColor = "#00ffcc";
+    const _ocb = document.getElementById("overclockBtn");
+  if (_ocb && typeof overclockUsesLeft !== "undefined" && !_ocb.textContent.includes("(")) {
+    _ocb.textContent = overclockUsesLeft > 0 ? `${_ocb.textContent} (${overclockUsesLeft})` : "OVERCLOCK EMPTY (0)";
+    if (overclockUsesLeft <= 0) _ocb.disabled = true;
+  }
+}
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "o" || e.key === "O") triggerOverclock();
+});
+
+let sinkholePulses = [];
+let empPopups = [];
+
+function updateDnsSinkholeEMP(dt) {
+  for (const p of defenders) {
+    if (p.type !== "pihole") continue;
+    const adjCooler = defenders.find(c =>
+      c.type === "cooler" &&
+      (Math.abs(c.row - p.row) + Math.abs(c.col - p.col) === 1)
+    );
+    p.empLinked = !!adjCooler;
+    if (!adjCooler) {
+      p.empTimer = 3.0;
+      continue;
+    }
+    p.empTimer = (p.empTimer !== undefined ? p.empTimer : 4.0) - dt;
+    if (p.empTimer <= 0) {
+      p.empTimer = 10.0;
+      const cx = (p.col + 0.5) * CELL_W;
+      const cy = (p.row + 0.5) * CELL_H;
+      const radius = Math.max(CELL_W, CELL_H) * 2.1;
+      sinkholePulses.push({ x: cx, y: cy, r: 10, maxR: radius, life: 0.55, maxLife: 0.55 });
+      let hits = 0;
+      for (const e of enemies) {
+        const dist = Math.hypot(e.x - cx, ((e.row + 0.5) * CELL_H) - cy);
+        if (dist <= radius) {
+          if (e.shield > 0) {
+            e.shield = Math.max(0, e.shield - 150);
+            hits++;
+            empPopups.push({
+              x: e.x,
+              y: (e.row + 0.5) * CELL_H - 18,
+              text: "EMP SHRED!",
+              life: 0.95,
+              maxLife: 0.95
+            });
+          }
+          e.slowTimer = Math.max(e.slowTimer || 0, 2.0);
+        }
+      }
+      if (hits > 0 && typeof addShake === "function") addShake(5);
+    }
+  }
+  for (let i = empPopups.length - 1; i >= 0; i--) {
+    const ep = empPopups[i];
+    ep.y -= 36 * dt;
+    ep.life -= dt;
+    if (ep.life <= 0) empPopups.splice(i, 1);
+  }
+  for (let i = sinkholePulses.length - 1; i >= 0; i--) {
+    const sp = sinkholePulses[i];
+    sp.life -= dt;
+    sp.r = sp.maxR * (1 - sp.life / sp.maxLife);
+    if (sp.life <= 0) sinkholePulses.splice(i, 1);
+  }
+}
+
+function drawDnsSinkholeFX() {
+  ctx.save();
+  // Subtle tether line between linked Pi-Hole and Cooler
+  for (const p of defenders) {
+    if (p.type !== "pihole" || !p.empLinked) continue;
+    const adj = defenders.find(c =>
+      c.type === "cooler" &&
+      (Math.abs(c.row - p.row) + Math.abs(c.col - p.col) === 1)
+    );
+    if (!adj) continue;
+    const px = (p.col + 0.5) * CELL_W;
+    const py = (p.row + 0.5) * CELL_H;
+    const ax = (adj.col + 0.5) * CELL_W;
+    const ay = (adj.row + 0.5) * CELL_H;
+    ctx.strokeStyle = "rgba(244, 63, 94, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(ax, ay);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // Expanding EMP shockwave rings
+  for (const sp of sinkholePulses) {
+    const a = Math.max(0, sp.life / sp.maxLife);
+    ctx.strokeStyle = `rgba(0, 229, 255, ${0.85 * a})`;
+    ctx.lineWidth = 5 * a + 1;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(244, 63, 94, ${0.75 * a})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, sp.r * 0.86, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+let blackoutActive = false;
+let blackoutAlpha = 0;
+let blackoutTimer = 0;
+let blackoutLastRound = -1;
+let generatorKickTimer = 0;
+let generatorKickTower = null;
+let flashlightRound = false;
+let flashlightX = -999;
+let flashlightY = -999;
+
+function getFlashlightSlowMult(e) {
+  if (typeof flashlightRound === "undefined" || !flashlightRound) return 1.0;
+  if (typeof blackoutActive === "undefined" || !blackoutActive) return 1.0;
+  if (flashlightX < 0 || flashlightY < 0) return 1.0;
+  const dist = Math.hypot((e.x || 0) - flashlightX, (e.y || 0) - flashlightY);
+  return dist <= 155 ? 0.45 : 1.0;
+}
+window.addEventListener("mousemove", e => {
+  if (typeof canvas === "undefined" || !canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  flashlightX = (e.clientX - rect.left) * (canvas.width / rect.width);
+  flashlightY = (e.clientY - rect.top) * (canvas.height / rect.height);
+});
+let _lightCanvas = null;
+
+function triggerUpsBlackout(duration = 14.0) {
+  blackoutActive = true;
+  blackoutTimer = duration;
+  if (typeof addShake === "function") addShake(6);
+  if (typeof roundBanner !== "undefined") {
+    roundBanner = "⚡ UPS FAILOVER! GRID POWER OUT!";
+    roundBannerTimer = 2.8;
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "b" || e.key === "B") && typeof mode !== "undefined" && mode === "playing") {
+    if (blackoutActive) {
+      blackoutActive = false;
+      blackoutTimer = 0;
+    } else {
+      triggerUpsBlackout(12.0);
+    }
+  }
+});
+
+function updateUpsBlackout(dt) {
+  if (generatorKickTimer > 0) {
+    generatorKickTimer = Math.max(0, generatorKickTimer - dt);
+    if (generatorKickTimer === 0) generatorKickTower = null;
+  }
+  if (typeof mode !== "undefined" && mode !== "playing") return;
+  if (typeof round !== "undefined" && round !== blackoutLastRound) {
+    if (round >= 15 && round % 10 === 5) {
+      blackoutLastRound = round;
+      flashlightRound = true;
+      triggerUpsBlackout(20.0);
+      if (typeof roundBanner !== "undefined") {
+        roundBanner = `ROUND ${round} — SUDDEN BLACKOUT! SWEEP WITH MOUSE FLASHLIGHT`;
+        roundBannerTimer = 3.0;
+      }
+      return;
+    } else {
+      flashlightRound = false;
+    }
+    if (round === 5 || round === 8 || (round >= 12 && round % 3 === 0)) {
+      blackoutLastRound = round;
+      triggerUpsBlackout(16.0);
+    }
+  }
+  if (blackoutActive) {
+    blackoutTimer -= dt;
+    blackoutAlpha = Math.min(0.86, blackoutAlpha + dt * 1.8);
+    if (blackoutTimer <= 0) {
+      blackoutActive = false;
+      flashlightRound = false;
+      if (typeof roundBanner !== "undefined") {
+        roundBanner = "GRID POWER RESTORED — UPS CHARGING";
+        roundBannerTimer = 2.2;
+      }
+    }
+  } else if (blackoutAlpha > 0) {
+    blackoutAlpha = Math.max(0, blackoutAlpha - dt * 1.2);
+  }
+}
+
+function drawUpsBlackoutFX() {
+  if (blackoutAlpha <= 0.01) return;
+  if (!_lightCanvas) _lightCanvas = document.createElement("canvas");
+  if (_lightCanvas.width !== canvas.width || _lightCanvas.height !== canvas.height) {
+    _lightCanvas.width = canvas.width;
+    _lightCanvas.height = canvas.height;
+  }
+  const lctx = _lightCanvas.getContext("2d");
+  const flicker = 0.96 + 0.04 * Math.sin(performance.now() * 0.03);
+
+  lctx.clearRect(0, 0, _lightCanvas.width, _lightCanvas.height);
+  lctx.fillStyle = `rgba(3, 7, 18, ${blackoutAlpha * flicker})`;
+  lctx.fillRect(0, 0, _lightCanvas.width, _lightCanvas.height);
+
+  // Cut soft radial holes around every defender + enemy warning glow
+  lctx.globalCompositeOperation = "destination-out";
+  for (const d of defenders) {
+    const cx = (d.col + 0.5) * CELL_W;
+    const cy = (d.row + 0.5) * CELL_H;
+    const baseR = d.type === "cooler" ? 130 : d.type === "rack_node" ? 115 : d.type === "gpu" ? 120 : 98;
+    const grad = lctx.createRadialGradient(cx, cy, 8, cx, cy, baseR);
+    grad.addColorStop(0, "rgba(0,0,0,1)");
+    grad.addColorStop(0.55, "rgba(0,0,0,0.75)");
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    lctx.fillStyle = grad;
+    lctx.beginPath();
+    lctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+    lctx.fill();
+  }
+  for (const e of enemies) {
+    const ex = e.x;
+    const ey = (e.row + 0.5) * CELL_H;
+    const grad = lctx.createRadialGradient(ex, ey, 4, ex, ey, 46);
+    grad.addColorStop(0, "rgba(0,0,0,0.65)");
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    lctx.fillStyle = grad;
+    lctx.beginPath();
+    lctx.arc(ex, ey, 46, 0, Math.PI * 2);
+    lctx.fill();
+  }
+  lctx.globalCompositeOperation = "source-over";
+
+  ctx.save();
+  ctx.drawImage(_lightCanvas, 0, 0);
+
+  // Subtle colored LED halos on top of the darkness mask
+  ctx.globalCompositeOperation = "lighter";
+  for (const d of defenders) {
+    const def = (typeof UNIT_DEFS !== "undefined" && UNIT_DEFS[d.type]) || { color: "#38bdf8" };
+    const cx = (d.col + 0.5) * CELL_W;
+    const cy = (d.row + 0.5) * CELL_H;
+    const r = d.type === "cooler" ? 80 : 62;
+    const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+    halo.addColorStop(0, def.color + "55");
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const ep of empPopups) {
+    const a = Math.max(0, ep.life / ep.maxLife);
+    ctx.globalAlpha = a;
+    ctx.font = "bold 14px 'Courier New', monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#000";
+    ctx.fillText(ep.text, ep.x + 1, ep.y + 1);
+    ctx.fillStyle = ep.life > 0.55 ? "#00e5ff" : "#f43f5e";
+    ctx.fillText(ep.text, ep.x, ep.y);
+  }
+  ctx.globalAlpha = 1;
+  // Generator Kick bright radial spotlight cutout
+  if (generatorKickTimer > 0 && generatorKickTower) {
+    lctx.save();
+    lctx.globalCompositeOperation = "destination-out";
+    const r = 190;
+    const gx = generatorKickTower.x || 0;
+    const gy = generatorKickTower.y || 0;
+    const grad = lctx.createRadialGradient(gx, gy, r * 0.15, gx, gy, r);
+    grad.addColorStop(0, "rgba(0,0,0,1)");
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    lctx.fillStyle = grad;
+    lctx.beginPath();
+    lctx.arc(gx, gy, r, 0, Math.PI * 2);
+    lctx.fill();
+    lctx.restore();
+  }
+
+  // Mouse Flashlight spotlight cutout during Sudden Blackout mini-game round
+  if (flashlightRound && blackoutActive && flashlightX >= 0 && flashlightY >= 0) {
+    lctx.save();
+    lctx.globalCompositeOperation = "destination-out";
+    const fr = 155;
+    const fgrad = lctx.createRadialGradient(flashlightX, flashlightY, fr * 0.12, flashlightX, flashlightY, fr);
+    fgrad.addColorStop(0, "rgba(0,0,0,1)");
+    fgrad.addColorStop(1, "rgba(0,0,0,0)");
+    lctx.fillStyle = fgrad;
+    lctx.beginPath();
+    lctx.arc(flashlightX, flashlightY, fr, 0, Math.PI * 2);
+    lctx.fill();
+    lctx.restore();
+  }
+
+  // Faint green CRT/terminal scanline flicker during active blackout
+  if (blackoutActive) {
+    const t = performance.now();
+    const scanAlpha = 0.045 + 0.025 * Math.sin(t * 0.017) + (Math.random() < 0.06 ? 0.03 : 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = `rgba(34, 197, 94, ${scanAlpha})`;
+    for (let y = 0; y < canvas.height; y += 4) {
+      ctx.fillRect(0, y, canvas.width, 1);
+    }
+    // Slow rolling bright scan bar
+    const barY = (t * 0.14) % canvas.height;
+    ctx.fillStyle = "rgba(74, 222, 128, 0.07)";
+    ctx.fillRect(0, barY, canvas.width, 18);
+  }
+  ctx.restore();
+}
+
+let fiberFireMult = 1.0;
+let lootShownForRound = -1;
+
+function showRoundLootModal() {
+  const modal = document.getElementById("lootModal");
+  if (modal) modal.style.display = "flex";
+}
+
+function applyRoundLoot(choice) {
+  const modal = document.getElementById("lootModal");
+  if (modal) modal.style.display = "none";
+
+  if (choice === "ecc") {
+    for (const d of defenders) {
+      d.hp = Math.round((d.hp || 100) * 1.15 + 20);
+      if (d.maxHp) d.maxHp = Math.round(d.maxHp * 1.15);
+    }
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "ECC RAM INSTALLED! +15% UNIT HP";
+      roundBannerTimer = 2.4;
+    }
+  } else if (choice === "fiber") {
+    fiberFireMult = Math.max(0.45, fiberFireMult * 0.90);
+    if (typeof updateFiberBadge === "function") updateFiberBadge();
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "FIBER PATCH APPLIED! +10% FIRE RATE";
+      roundBannerTimer = 2.4;
+    }
+  } else if (choice === "cooler") {
+    if (typeof watts !== "undefined") watts += 75;
+    if (typeof syncHud === "function") syncHud();
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "SPARE COOLER REBATE! +75 W";
+      roundBannerTimer = 2.4;
+    }
+  }
+
+  if (typeof startNextRound === "function") {
+    startNextRound();
+  }
+}
+
+function checkRoundLoot() {
+  if (typeof roundPhase === "undefined" || typeof round === "undefined") return;
+  if (roundPhase === "cleared" && lootShownForRound !== round) {
+    lootShownForRound = round;
+    showRoundLootModal();
+  }
+}
+
+function resetExtraSystems() {
+  if (typeof overclockTimer !== "undefined") overclockTimer = 0;
+  if (typeof overclockCharge !== "undefined") overclockCharge = 0;
+  if (typeof updateOverclockBtn === "function") updateOverclockBtn();
+
+  if (typeof blackoutActive !== "undefined") blackoutActive = false;
+  if (typeof blackoutAlpha !== "undefined") blackoutAlpha = 0;
+  if (typeof blackoutTimer !== "undefined") blackoutTimer = 0;
+  if (typeof blackoutLastRound !== "undefined") blackoutLastRound = -1;
+  if (typeof flashlightRound !== "undefined") flashlightRound = false;
+  if (typeof generatorKickTimer !== "undefined") generatorKickTimer = 0;
+  if (typeof generatorKickTower !== "undefined") generatorKickTower = null;
+
+  if (typeof sinkholePulses !== "undefined") sinkholePulses = [];
+  if (typeof empPopups !== "undefined") empPopups = [];
+
+  if (typeof fiberFireMult !== "undefined") fiberFireMult = 1.0;
+  if (typeof lootShownForRound !== "undefined") lootShownForRound = -1;
+  const modal = document.getElementById("lootModal");
+  if (modal) modal.style.display = "none";
+
+  if (typeof updateFiberBadge === "function") updateFiberBadge();
+  if (typeof updateCooledBadge === "function") updateCooledBadge();
+}
+
+
+// === EXTRA ENEMIES: Firmware Bloatware, Crypto Miner, Zero-Day Phisher ===
+const EXTRA_ENEMY_DEFS = {
+  bloat:   { name: "Bloatware",   hp: 210, speed: 18, color: "#94a3b8", accent: "#f97316", minRound: 4, wattsDrain: 0, splits: true },
+  miner:   { name: "Crypto Miner",hp: 85,  speed: 38, color: "#f59e0b", accent: "#ef4444", minRound: 6, wattsDrain: 2, splits: false },
+  phisher: { name: "Zero-Day",    hp: 110, speed: 46, color: "#a855f7", accent: "#ec4899", minRound: 7, wattsDrain: 0, stealth: true },
+  ransomware: { name: "Ransomware", hp: 420, speed: 14, color: "#7f1d1d", accent: "#ef4444", minRound: 8, lockEvery: 6.0 }
+};
+
+function spawnExtraEnemy(type, lane) {
+  const def = EXTRA_ENEMY_DEFS[type];
+  if (!def || typeof enemies === "undefined") return;
+  const startX = (typeof canvas !== "undefined" ? canvas.width : 900) + 18;
+  enemies.push({
+    x: startX,
+    y: lane * (typeof CELL_H !== "undefined" ? CELL_H : 80) + 40,
+    lane: lane,
+    hp: def.hp,
+    maxHp: def.hp,
+    speed: def.speed,
+    color: def.color,
+    accent: def.accent,
+    extraType: type,
+    cloaked: !!def.stealth,
+    wattsDrain: def.wattsDrain || 0,
+    splits: !!def.splits
+  });
+}
+
+
+function maybeSpawnExtraEnemy() {
+  if (typeof round === "undefined" || typeof enemies === "undefined") return false;
+  const r = round;
+  const lane = Math.floor(Math.random() * (typeof LANES !== "undefined" ? LANES : 5));
+  const hasRansomware = enemies.some(e => e.extraType === "ransomware" && e.hp > 0);
+  const roll = Math.random();
+
+  if (r >= 8 && !hasRansomware && roll < 0.08) {
+    spawnExtraEnemy("ransomware", lane);
+    return true;
+  }
+  if (r >= 7 && roll < 0.18) {
+    spawnExtraEnemy("phisher", lane);
+    return true;
+  }
+  if (r >= 6 && roll < 0.30) {
+    spawnExtraEnemy("miner", lane);
+    return true;
+  }
+  if (r >= 4 && roll < 0.45) {
+    spawnExtraEnemy("bloat", lane);
+    return true;
+  }
+  return false;
+}
+
+function updateExtraEnemies(dt) {
+  // Auto-mix extra enemies into active waves
+  if (typeof mode !== "undefined" && mode === "playing" && !(typeof paused !== "undefined" && paused)) {
+    window._extraWaveTimer = (window._extraWaveTimer || 6.5) - dt;
+    if (window._extraWaveTimer <= 0) {
+      maybeSpawnExtraEnemy();
+      window._extraWaveTimer = Math.max(3.5, 9.5 - (typeof round !== "undefined" ? round * 0.45 : 0));
+    }
+  }
+  // Tick down defender freeze timers from Ransomware Locker
+  if (typeof defenders !== "undefined") {
+    for (const d of defenders) {
+      if (d.freezeTimer && d.freezeTimer > 0) {
+        d.freezeTimer = Math.max(0, d.freezeTimer - dt);
+      }
+    }
+  }
+  checkRestockLaneSweepers();
+  if (typeof enemies === "undefined") return;
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    if (!e.extraType) continue;
+
+    // Crypto Miner drains watts slowly while alive
+    if (e.wattsDrain > 0 && typeof watts !== "undefined") {
+      watts = Math.max(0, watts - e.wattsDrain * dt);
+    }
+
+    // Zero-Day Phisher uncloaks near defenders or Pi-Hole DNS
+    if (e.cloaked && typeof defenders !== "undefined") {
+      for (const d of defenders) {
+        if (Math.hypot(e.x - d.x, e.y - d.y) < 130) {
+          e.cloaked = false;
+          break;
+        }
+      }
+    }
+
+    // Ransomware Locker: freeze nearest defender for 2.5s every 6s
+    if (e.extraType === "ransomware" && e.hp > 0) {
+      e.lockTimer = (e.lockTimer === undefined ? 6.0 : e.lockTimer) - dt;
+      if (e.lockTimer <= 0 && typeof defenders !== "undefined" && defenders.length > 0) {
+        e.lockTimer = 6.0;
+        let nearest = null;
+        let bestDist = Infinity;
+        for (const d of defenders) {
+          const dist = Math.hypot(e.x - d.x, e.y - d.y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearest = d;
+          }
+        }
+        if (nearest) {
+          nearest.freezeTimer = 2.5;
+          e.lockPulse = 0.5;
+        }
+      }
+      if (e.lockPulse && e.lockPulse > 0) e.lockPulse = Math.max(0, e.lockPulse - dt);
+    }
+
+    // Firmware Bloatware splits into 2 fast mini-bots on death
+    if (e.hp <= 0 && e.splits && !e.didSplit) {
+      e.didSplit = true;
+      for (let k = -1; k <= 1; k += 2) {
+        enemies.push({
+          x: e.x + k * 14,
+          y: e.y + k * 6,
+          lane: e.lane,
+          hp: 45,
+          maxHp: 45,
+          speed: 52,
+          color: "#fb923c",
+          accent: "#fef08a",
+          extraType: "mini_bloat"
+        });
+      }
+    }
+  }
+}
+
+function drawExtraEnemyOverlay() {
+  if (typeof enemies === "undefined") return;
+  ctx.save();
+  for (const e of enemies) {
+    if (!e.extraType) continue;
+    const alpha = e.cloaked ? 0.35 : 1.0;
+    ctx.globalAlpha = alpha;
+
+    if (e.extraType === "bloat") {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(e.x - 16, e.y - 16, 32, 32);
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(e.x - 16, e.y - 16, 32, 32);
+      ctx.fillStyle = "#fef08a";
+      ctx.font = "bold 7px 'Courier New', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("UPD!", e.x, e.y + 3);
+    } else if (e.extraType === "miner") {
+      ctx.fillStyle = "#78350f";
+      ctx.fillRect(e.x - 13, e.y - 11, 26, 22);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(e.x - 13, e.y - 11, 26, 22);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(e.x - 7, e.y - 5, 6, 10);
+      ctx.fillRect(e.x + 1, e.y - 5, 6, 10);
+    } else if (e.extraType === "phisher") {
+      ctx.fillStyle = "#581c87";
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = e.cloaked ? "#c084fc" : "#ec4899";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#f472b6";
+      ctx.font = "bold 9px 'Courier New', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(e.cloaked ? "?" : "!", e.x, e.y + 3);
+    } else if (e.extraType === "mini_bloat") {
+      ctx.fillStyle = "#fb923c";
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// 4. GAME STATE & HIGH-WAVE STORAGE
+// ==========================================
+let mode = "start";
+let watts, rackHp, wave, bestWave, newRecord, selectedType;
+let defenders, enemies, projectiles, particles, floatTexts;
+let spawnTimer, waveTimer, passiveWattTimer, lastTime;
+let round = 1;
+let roundPhase = "normal"; // normal | warning | final_wave | cleared
+let roundSpawnsLeft = 16;
+let roundWarningTimer = 0;
+let finalWaveLeft = 0;
+let roundBanner = "";
+let roundBannerTimer = 0;
+let roundMode = "standard"; // standard | whack | frenzy
+let moles = [];
+let moleSpawnTimer = 0;
+let whackKills = 0;
+let whackGoal = 15;
+let shakeMag = 0;
+
+function loadBestWave() {
+  try {
+    const saved = parseInt(localStorage.getItem(STORAGE_KEY) || "1", 10);
+    return Number.isFinite(saved) && saved >= 1 ? saved : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function saveBestWave(val) {
+  try { localStorage.setItem(STORAGE_KEY, String(val)); } catch {}
+}
+
+bestWave = loadBestWave();
+
+const startOverlay = document.getElementById("startOverlay");
+const pauseOverlay = document.getElementById("pauseOverlay");
+const gameOverOverlay = document.getElementById("gameOverOverlay");
+const pauseBtn = document.getElementById("pauseBtn");
+
+function addShake(amount) {
+  shakeMag = Math.max(shakeMag, amount);
+}
+
+function syncHud() {
+  document.getElementById("wattsVal").textContent = Math.floor(watts);
+  document.getElementById("waveVal").textContent = wave;
+  document.getElementById("bestVal").textContent = bestWave;
+  document.getElementById("startBestVal").textContent = bestWave;
+  document.getElementById("hpVal").textContent = rackHp;
+}
+
+function spawnEnemy(type, row, xPos = canvas.width + 24) {
+  if (typeof getActiveRows === "function") {
+    const _active = getActiveRows();
+    if (!_active.includes(row)) {
+      row = _active[Math.floor(Math.random() * _active.length)];
+    }
+  }
+  const def = ENEMY_DEFS[type];
+  const waveScale = type === "cloud_boss" ? (wave - 5) * 90 : (wave - 1) * 16;
+  const maxHp = Math.max(def.hp, def.hp + waveScale);
+  enemies.push({
+    type,
+    row,
+    x: xPos,
+    y: row * CELL_H + CELL_H / 2,
+    hp: maxHp,
+    maxHp,
+    shield: def.shield,
+    maxShield: def.shield,
+    speed: def.speed + (type === "cloud_boss" ? 0 : Math.min(16, wave * 1.2)),
+    dmg: def.dmg,
+    hitFlash: 0,
+    knockback: 0,
+    bobOffset: Math.random() * Math.PI * 2,
+    biteTimer: 0,
+    summonTimer: type === "cloud_boss" ? 7.5 : 0
+  });
+}
+
+function resetGameData() {
+  watts = 150;
+  rackHp = 5;
+  wave = 1;
+  newRecord = false;
+  selectedType = "marcus";
+  defenders = [];
+  enemies = [];
+  projectiles = [];
+  particles = [];
+  floatTexts = [];
+  spawnTimer = 4.5;
+  waveTimer = 24.0;
+  round = 1;
+  resetExtraSystems();
+  roundPhase = "normal";
+  moles = [];
+  moleSpawnTimer = 0.8;
+  whackKills = 0;
+  if (round === 3 || round === 9) {
+    roundMode = "whack";
+    whackGoal = round === 3 ? 14 : (round % 5 === 0 ? 18 : 22);
+    roundBanner = round % 5 === 0 ? `ROUND ${round} — DDoS CLICKER! (RED ONLY, SKIP GREEN)` : `ROUND ${round} — WHACK-A-BOT! (CLICK ${whackGoal} BOTS)`;
+  } else if (round === 6) {
+    roundMode = "frenzy";
+    roundBanner = `ROUND ${round} — OVERCLOCKED FRENZY! (25W RACK NODE UNLOCKED!)`;
+  } else {
+    roundMode = "standard";
+  }
+  roundSpawnsLeft = 16;
+  roundWarningTimer = 0;
+  finalWaveLeft = 0;
+  roundBanner = "ROUND 1";
+  roundBannerTimer = 2.0;
+  passiveWattTimer = 5.0;
+  shakeMag = 0;
+  lastTime = performance.now();
+  syncHud();
+  document.querySelectorAll(".card").forEach(b => {
+    b.classList.toggle("selected", b.dataset.type === "marcus");
+  });
+}
+
+function startGame() {
+  unlockAudio();
+  resetGameData();
+  mode = "playing";
+  startOverlay.classList.add("hidden");
+  pauseOverlay.classList.add("hidden");
+  gameOverOverlay.classList.add("hidden");
+  pauseBtn.textContent = "Pause";
+  pauseBtn.classList.remove("paused-active");
+  sfx.wave();
+  updateMusicPlayback();
+}
+
+function togglePause() {
+  if (mode === "playing") {
+    mode = "paused";
+    pauseOverlay.classList.remove("hidden");
+    pauseBtn.textContent = "Resume";
+    pauseBtn.classList.add("paused-active");
+    sfx.pause();
+    updateMusicPlayback();
+  } else if (mode === "paused") {
+    mode = "playing";
+    lastTime = performance.now();
+    pauseOverlay.classList.add("hidden");
+    pauseBtn.textContent = "Pause";
+    pauseBtn.classList.remove("paused-active");
+    sfx.pause();
+    updateMusicPlayback();
+  }
+}
+
+function triggerGameOver() {
+  mode = "gameover";
+  addShake(14);
+  sfx.gameOver();
+  bgMusic.pause();
+  if (wave > bestWave) {
+    bestWave = wave;
+    newRecord = true;
+    saveBestWave(bestWave);
+  }
+  syncHud();
+  document.getElementById("finalWaveVal").textContent = wave;
+  document.getElementById("finalBestVal").textContent = bestWave;
+  document.getElementById("newRecordBadge").classList.toggle("hidden", !newRecord);
+  gameOverOverlay.classList.remove("hidden");
+}
+
+// ==========================================
+// 5. INPUT HANDLING
+// ==========================================
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("resumeBtn").addEventListener("click", togglePause);
+document.getElementById("playAgainBtn").addEventListener("click", startGame);
+document.getElementById("pauseBtn").addEventListener("click", () => {
+  unlockAudio();
+  togglePause();
+});
+document.getElementById("restartBtn").addEventListener("click", startGame);
+
+window.addEventListener("keydown", e => {
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (mode === "start") startGame();
+    else if (mode === "playing" || mode === "paused") togglePause();
+  } else if (e.code === "Enter" && (mode === "start" || mode === "gameover")) {
+    startGame();
+  }
+});
+
+document.querySelectorAll(".card").forEach(btn => {
+  btn.addEventListener("click", () => {
+    unlockAudio();
+    document.querySelectorAll(".card").forEach(b => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    selectedType = btn.dataset.type;
+  });
+});
+
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+canvas.addEventListener("mousedown", e => {
+  unlockAudio();
+  if (mode !== "playing") return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const col = Math.floor(((e.clientX - rect.left) * scaleX) / CELL_W);
+  const row = Math.floor(((e.clientY - rect.top) * scaleY) / CELL_H);
+  if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
+
+  if (roundPhase === "cleared") { startNextRound(); return; }
+  if (roundMode === "whack" && roundPhase === "normal") {
+    const idx = moles.findIndex(m => m.row === row && m.col === col);
+    if (idx !== -1) {
+      const hitMole = moles.splice(idx, 1)[0];
+      if (hitMole.isGoodPacket) {
+        watts = Math.max(0, watts - 10);
+        if (typeof spawnFloatText === "function") spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 10, "VALID PACKET! -10W", "#4ade80", 14);
+        syncHud();
+        return;
+      }
+      whackKills++;
+      watts += getGeneratorWatts();
+      if (typeof addOverclockCharge === "function") addOverclockCharge(6);
+      if (typeof addShake === "function") addShake(5);
+      if (typeof syncHud === "function") syncHud();
+      if (whackKills >= whackGoal) {
+        moles = [];
+        roundPhase = "cleared";
+        roundBanner = `ROUND ${round} CLEARED!`;
+        roundBannerTimer = 999;
+        if (typeof sfx !== "undefined" && sfx.wave) sfx.wave();
+      }
+    }
+    return;
+  }
+  if (!getActiveRows().includes(row)) {
+    roundBanner = `LANE LOCKED UNTIL ROUND ${row === 1 || row === 3 ? 2 : 3}`;
+    roundBannerTimer = 1.6;
+    return;
+  }
+  const _sel = (typeof selectedType !== "undefined" ? selectedType : (typeof selectedUnit !== "undefined" ? selectedUnit : ""));
+  if (_sel && _sel !== "swap" && !isUnitUnlocked(_sel)) {
+    roundBanner = `${_sel.toUpperCase()} UNLOCKS AT ROUND ${getUnlockedRound(_sel)}`;
+    roundBannerTimer = 1.8;
+    return;
+  }
+  if (typeof selectedUnit !== "undefined" && !isUnitUnlocked(selectedUnit)) {
+    roundBanner = `${selectedUnit.toUpperCase()} UNLOCKS AT ROUND ${getUnlockedRound(selectedUnit)}`;
+    roundBannerTimer = 1.8;
+    return;
+  }
+  const existingIdx = defenders.findIndex(d => d.row === row && d.col === col);
+
+  if (e.button === 2) {
+    if (selectedType === "swap") {
+    if (existingIdx !== -1 && defenders[existingIdx].type !== "jarvis") {
+      const removed = defenders.splice(existingIdx, 1)[0];
+      const refund = Math.floor(UNIT_DEFS[removed.type].cost * 0.75);
+      watts += refund;
+      sfx.refund();
+      spawnBurst(col * CELL_W + CELL_W / 2, row * CELL_H + CELL_H / 2, "#f87171", 8);
+      spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 35, `SWAPPED +${refund}W`, "#facc15", 14);
+      syncHud();
+    }
+    return;
+  }
+
+  if (selectedType === "jarvis") {
+    const def = UNIT_DEFS.jarvis;
+    if (watts < def.cost) {
+      sfx.error();
+      spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 40, "Need 300W!", "#f87171", 13);
+      return;
+    }
+    watts -= def.cost;
+    defenders.push({
+      type: "jarvis",
+      row,
+      col,
+      x: 16,
+      hp: 999,
+      maxHp: 999,
+      timer: 0,
+      recoil: 0,
+      bobOffset: 0,
+      hitFlash: 0,
+      level: 1,
+      sweeping: true,
+      hitIds: new Set()
+    });
+    sfx.mower();
+    addShake(7);
+    spawnBurst(36, row * CELL_H + CELL_H / 2, "#fb923c", 12);
+    spawnFloatText(110, row * CELL_H + 30, "JARVIS DEPLOYED!", "#fb923c", 15);
+    syncHud();
+    return;
+  }
+
+  if (existingIdx !== -1) {
+      const removed = defenders.splice(existingIdx, 1)[0];
+      const refund = Math.floor(UNIT_DEFS[removed.type].cost * 0.5);
+      watts += refund;
+      sfx.refund();
+      spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 35, `+${refund}W`, "#facc15", 15);
+      syncHud();
+    }
+    return;
+  }
+
+  if (existingIdx !== -1) {
+    const d = defenders[existingIdx];
+    const lvl = d.level || 1;
+    if (lvl >= 3) {
+      sfx.error();
+      spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 30, "MAX LV!", "#facc15", 13);
+      return;
+    }
+    const upgTable = {
+      marcus: [0, 125, 200],
+      rack_node: [0, 75, 125],
+      firewall: [0, 100, 150],
+      gpu: [0, 160, 240],
+      pihole: [0, 110, 175]
+    };
+    const cost = upgTable[d.type][lvl];
+    if (watts < cost) {
+      sfx.error();
+      spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 30, `Need ${cost}W!`, "#f87171", 13);
+      return;
+    }
+    watts -= cost;
+    d.level = lvl + 1;
+    if (d.type === "firewall") {
+      d.maxHp = d.level === 2 ? 620 : 950;
+      d.hp = d.maxHp;
+    } else {
+      d.maxHp += 40;
+      d.hp = Math.min(d.maxHp, d.hp + 40);
+    }
+    sfx.wave();
+    addShake(3);
+    spawnBurst(col * CELL_W + CELL_W / 2, row * CELL_H + CELL_H / 2, "#facc15", 12);
+    spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 26, `LV ${d.level}!`, "#facc15", 16);
+    syncHud();
+    return;
+  }
+  const def = UNIT_DEFS[selectedType];
+  if (watts < def.cost) {
+    sfx.error();
+    spawnFloatText(col * CELL_W + CELL_W / 2, row * CELL_H + 40, "Need Watts!", "#f87171", 13);
+    return;
+  }
+
+  watts -= def.cost;
+  defenders.push({
+    type: selectedType,
+    row,
+    col,
+    hp: def.hp,
+    maxHp: def.hp,
+    timer: selectedType === "rack_node" ? def.wattRate * 0.6 : 0.4,
+    recoil: 0,
+    bobOffset: Math.random() * Math.PI * 2,
+    hitFlash: 0,
+    level: 1
+  });
+  sfx.deploy();
+  spawnBurst(col * CELL_W + CELL_W / 2, row * CELL_H + CELL_H / 2, def.color, 8);
+  syncHud();
+});
+
+// ==========================================
+// 6. PARTICLES & FLOATING TEXT
+// ==========================================
+function spawnBurst(x, y, color, count = 6) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 35 + Math.random() * 85;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.25 + Math.random() * 0.2,
+      maxLife: 0.45,
+      size: 2 + Math.random() * 3,
+      color
+    });
+  }
+}
+
+function spawnFloatText(x, y, text, color, size = 14) {
+  floatTexts.push({
+    x: x + (Math.random() - 0.5) * 14,
+    y,
+    text,
+    color,
+    size,
+    life: 1.0,
+    maxLife: 1.0
+  });
+}
+
+// ==========================================
+// 7. UPDATE LOOP
+// ==========================================
+function pickEnemyType() {
+  const r = Math.random();
+  if (wave === 1) return "cloud_drone";
+  if (wave === 2) return r < 0.35 ? "sub_drone" : r < 0.55 ? "paywall_bot" : "cloud_drone";
+  if (r < 0.24) return "shielder";
+  if (r < 0.48) return "sub_drone";
+  if (r < 0.72) return "paywall_bot";
+  return "cloud_drone";
+}
+
+function hasEnemyInLane(d) {
+  const dx = (typeof d.x === "number")
+    ? d.x
+    : (typeof cellX === "function" ? cellX(d.col) : (typeof GRID_X !== "undefined" ? GRID_X + d.col * CELL_W : d.col * 80));
+  return enemies.some(e => e.row === d.row && e.x > dx - 20 && e.hp > 0);
+}
+
+function update(dt) {
+  shakeMag = Math.max(0, shakeMag - dt * 28);
+  if (mode !== "playing") return;
+
+  passiveWattTimer -= dt;
+  if (passiveWattTimer <= 0) {
+    watts += 15;
+    passiveWattTimer = 5.0;
+    syncHud();
+  }
+
+  if (roundBannerTimer > 0 && roundPhase !== "cleared") {
+    roundBannerTimer = Math.max(0, roundBannerTimer - dt);
+  }
+
+
+  if (roundMode === "whack" && roundPhase === "normal") {
+    moleSpawnTimer -= dt;
+    if (moleSpawnTimer <= 0 && moles.length < (round >= 9 ? 5 : 3)) {
+      const r = Math.floor(Math.random() * ROWS);
+      const c = Math.floor(Math.random() * COLS);
+      if (!moles.some(m => m.row === r && m.col === c)) {
+        const isGoodPacket = (round % 5 === 0 && Math.random() < 0.28);
+        moles.push({
+          isGoodPacket,
+          row: r,
+          col: c,
+          life: round >= 9 ? 1.55 : 2.1,
+          maxLife: round >= 9 ? 1.55 : 2.1
+        });
+      }
+      moleSpawnTimer = round >= 9 ? 0.55 : 0.85;
+    }
+    for (let i = moles.length - 1; i >= 0; i--) {
+      moles[i].life -= dt;
+      if (moles[i].life <= 0) {
+        moles.splice(i, 1);
+      }
+    }
+    return;
+  }
+
+  if (roundPhase === "warning") {
+    roundWarningTimer -= dt;
+    if (roundWarningTimer <= 0) {
+      roundPhase = "final_wave";
+      const burst = Math.min(finalWaveLeft, 3 + Math.floor(round / 2));
+      for (let b = 0; b < burst; b++) {
+        const _ar = getActiveRows(); const row = _ar[Math.floor(Math.random() * _ar.length)];
+        spawnEnemy(pickEnemyType(), row);
+        finalWaveLeft--;
+      }
+      if (round >= 5 && !enemies.some(e => e.type === "cloud_boss")) {
+        const _bar = getActiveRows(); const bossRow = _bar[Math.floor(Math.random() * _bar.length)];
+        spawnEnemy("cloud_boss", bossRow, canvas.width + 36);
+      }
+    }
+  } else if (roundPhase === "final_wave" && finalWaveLeft <= 0 && enemies.length === 0) {
+    roundPhase = "cleared";
+    roundBanner = `ROUND ${round} CLEARED!`;
+    roundBannerTimer = 999;
+    if (typeof sfx !== "undefined" && sfx.wave) sfx.wave();
+  }
+
+  if (roundPhase === "normal" || (roundPhase === "final_wave" && finalWaveLeft > 0)) {
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      const _ar = getActiveRows(); const row = _ar[Math.floor(Math.random() * _ar.length)];
+      if (roundPhase === "normal") {
+        spawnEnemy(pickEnemyType(), row);
+        roundSpawnsLeft--;
+        spawnTimer = Math.max(2.6, 5.8 - wave * 0.35);
+        if (roundSpawnsLeft <= 0) {
+          roundPhase = "warning";
+          roundWarningTimer = 3.0;
+          roundBanner = "A HUGE WAVE OF CLOUDHOME BOTS IS APPROACHING!";
+          roundBannerTimer = 3.0;
+          finalWaveLeft = 8 + round * 4;
+          if (typeof addShake === "function") addShake(8);
+          if (typeof sfx !== "undefined" && sfx.wave) sfx.wave();
+        }
+      } else {
+        spawnEnemy(pickEnemyType(), row);
+        finalWaveLeft--;
+        spawnTimer = Math.max(0.35, 1.55 - wave * 0.16);
+      }
+    }
+  }
+
+  applyCoolerAuras();
+  updateCooledBadge();
+  checkRoundLoot();
+  updateUpsBlackout(dt);
+  updateLaneSweepers(dt);
+  updateVpnTunnel(dt);
+  updateDnsSinkholeEMP(dt);
+  if (overclockTimer > 0) {
+    overclockTimer = Math.max(0, overclockTimer - dt);
+    if (overclockTimer === 0) {
+      for (let i = defenders.length - 1; i >= 0; i--) {
+        const d = defenders[i];
+        if (!d.isCooled && d.type !== "cooler") {
+          d.hp -= 22;
+          if (d.hp <= 0) defenders.splice(i, 1);
+        }
+      }
+      if (typeof roundBanner !== "undefined") {
+        roundBanner = "OVERCLOCK ENDED — UNCOOLED UNITS TOOK HEAT DMG!";
+        roundBannerTimer = 2.5;
+      }
+    }
+    updateOverclockBtn();
+  } else if (overclockCharge < OVERCLOCK_MAX) {
+    overclockCharge = Math.min(OVERCLOCK_MAX, overclockCharge + 6 * dt);
+    updateOverclockBtn();
+  }
+  for (let i = defenders.length - 1; i >= 0; i--) {
+    const d = defenders[i];
+    const def = UNIT_DEFS[d.type];
+    d.recoil = Math.max(0, d.recoil - dt * 28);
+    d.hitFlash = Math.max(0, d.hitFlash - dt * 5);
+
+    if (d.type === "rack_node") {
+      d.timer -= dt;
+      if (d.timer <= 0) {
+        const lvl = d.level || 1;
+        const gain = lvl === 3 ? 60 : lvl === 2 ? 40 : getGeneratorWatts();
+        watts += gain;
+        d.timer = lvl === 3 ? 5.0 : lvl === 2 ? 5.5 : def.wattRate;
+        d.recoil = 4;
+        sfx.watts();
+        spawnFloatText(d.col * CELL_W + CELL_W / 2, d.row * CELL_H + 28, `+${gain}W`, "#facc15", 15);
+        syncHud();
+      }
+    } else if (d.type === "jarvis" && d.sweeping) {
+      d.x += 430 * dt;
+      // Wide sweep collision so fast bots can never tunnel past
+      for (let ei = enemies.length - 1; ei >= 0; ei--) {
+        const en = enemies[ei];
+        if (en.row === d.row && Math.abs(en.x - d.x) <= 55) {
+          en.hp -= 9999;
+          if (typeof spawnBurst === "function") spawnBurst(en.x, en.y, "#fb923c", 10);
+          if (typeof addShake === "function") addShake(5);
+        }
+      }
+      if (d.x > canvas.width + 60) {
+        defenders.splice(i, 1);
+        continue;
+      }
+      if (Math.random() < 0.65) {
+        particles.push({
+          x: d.x - 16,
+          y: d.row * CELL_H + CELL_H / 2 + 12 + (Math.random() - 0.5) * 14,
+          vx: -60 - Math.random() * 60,
+          vy: -20 - Math.random() * 30,
+          life: 0.25,
+          maxLife: 0.25,
+          size: 3,
+          color: Math.random() < 0.5 ? "#4ade80" : "#facc15"
+        });
+      }
+      for (let ei = enemies.length - 1; ei >= 0; ei--) {
+        const e = enemies[ei];
+        if (e.row === d.row && Math.abs(e.x - d.x) < 42 && !d.hitIds.has(e)) {
+          d.hitIds.add(e);
+          if (e.type === "cloud_boss") {
+            e.shield = 0;
+            e.hp -= 380;
+            addShake(10);
+            sfx.shieldBreak();
+            spawnBurst(e.x, e.y, "#fb923c", 18);
+            spawnFloatText(e.x, e.y - 36, "JARVIS -380!", "#fb923c", 18);
+            if (e.hp <= 0) {
+              watts += ENEMY_DEFS.cloud_boss.reward;
+              sfx.bossDown();
+              spawnBurst(e.x, e.y, "#e11d48", 32);
+              spawnFloatText(e.x, e.y - 48, `BOSS DOWN! +${ENEMY_DEFS.cloud_boss.reward}W`, "#facc15", 20);
+              if (typeof addOverclockCharge === "function") addOverclockCharge(25);
+              enemies.splice(ei, 1);
+              syncHud();
+            }
+          } else {
+            const reward = ENEMY_DEFS[e.type].reward;
+            watts += reward;
+            addShake(4);
+            sfx.enemyDown();
+            spawnBurst(e.x, e.y, "#fb923c", 14);
+            spawnFloatText(e.x, e.y - 30, `MOWED! +${reward}W`, "#facc15", 15);
+            if (typeof addOverclockCharge === "function") addOverclockCharge(8);
+            enemies.splice(ei, 1);
+            syncHud();
+          }
+        }
+      }
+      if (d.x > canvas.width + 60) {
+        defenders.splice(i, 1);
+      }
+      continue;
+    } else if (d.type === "gpu") {
+      d.timer -= dt;
+      const hasTarget = enemies.some(e => e.row === d.row && e.x > d.col * CELL_W + 25);
+      if (hasTarget && d.timer <= 0) {
+        const lvl = d.level || 1;
+        d.timer = (lvl === 3 ? 0.6 : lvl === 2 ? 0.75 : def.fireRate) * (d.coolerMult || 1) * (overclockTimer > 0 ? 0.5 : 1) * (fiberFireMult || 1);
+        d.recoil = 8;
+        sfx.shoot();
+        const count = lvl === 3 ? 3 : 2;
+        for (let s = 0; s < count; s++) {
+          if (hasEnemyInLane(d)) { projectiles.push({
+            row: d.row,
+            x: d.col * CELL_W + 76 - s * 14,
+            y: d.row * CELL_H + CELL_H / 2 + (s % 2 === 0 ? -7 : 7),
+            vx: 380,
+            dmg: lvl === 3 ? 30 : 22,
+            color: "#a3e635",
+            trail: [],
+            spin: 0
+          }); }
+        }
+      }
+    } else if (d.type === "pihole") {
+      d.timer -= dt;
+      const hasTarget = enemies.some(e => e.row === d.row && e.x > d.col * CELL_W + 25);
+      if (hasTarget && d.timer <= 0) {
+        const lvl = d.level || 1;
+        d.timer = (lvl === 3 ? 1.0 : lvl === 2 ? 1.25 : def.fireRate) * (d.coolerMult || 1) * (overclockTimer > 0 ? 0.5 : 1) * (fiberFireMult || 1);
+        d.recoil = 6;
+        sfx.shieldHit();
+        if (hasEnemyInLane(d)) { projectiles.push({
+          row: d.row,
+          x: d.col * CELL_W + 76,
+          y: d.row * CELL_H + CELL_H / 2 - 4,
+          vx: 270,
+          dmg: lvl === 3 ? 28 : 18,
+          slow: 3.5,
+          color: "#f43f5e",
+          trail: [],
+          spin: 0
+        }); }
+      }
+    } else if (d.type === "marcus") {
+      d.timer -= dt;
+      const hasTarget = enemies.some(e => e.row === d.row && e.x > d.col * CELL_W + 25);
+      if (hasTarget && d.timer <= 0) {
+        const lvl = d.level || 1;
+        d.timer = (lvl === 3 ? 0.95 : lvl === 2 ? 1.1 : def.fireRate) * (d.coolerMult || 1) * (overclockTimer > 0 ? 0.5 : 1) * (fiberFireMult || 1);
+        d.recoil = 9;
+        sfx.shoot();
+        const shots = lvl;
+        for (let s = 0; s < shots; s++) {
+          if (hasEnemyInLane(d)) { projectiles.push({
+            row: d.row,
+            x: d.col * CELL_W + 76 - s * 18,
+            y: d.row * CELL_H + CELL_H / 2 - 4 + (shots === 2 ? (s === 0 ? -5 : 5) : shots === 3 ? (s - 1) * 7 : 0),
+            vx: 330,
+            dmg: lvl === 3 ? 32 : 25,
+            trail: [],
+            spin: 0
+          }); }
+        }
+      }
+    }
+
+    if (d.hp <= 0) {
+      addShake(4);
+      sfx.enemyDown();
+      spawnBurst(d.col * CELL_W + CELL_W / 2, d.row * CELL_H + CELL_H / 2, "#94a3b8", 12);
+      defenders.splice(i, 1);
+    }
+  }
+
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > 6) p.trail.shift();
+    p.x += p.vx * dt;
+    p.spin += dt * 12;
+
+    if (p.x > canvas.width + 20) {
+      projectiles.splice(i, 1);
+      continue;
+    }
+
+    const hitIdx = enemies.findIndex(e => e.row === p.row && Math.abs(e.x - p.x) < (e.type === "cloud_boss" ? 38 : 28));
+    if (hitIdx !== -1) {
+      const e = enemies[hitIdx];
+      e.hitFlash = 1.0;
+      e.knockback = e.type === "cloud_boss" ? 2 : 6;
+      projectiles.splice(i, 1);
+
+      if (e.shield > 0) {
+        e.shield -= p.dmg;
+        if (e.shield <= 0) {
+          const overflow = -e.shield;
+          e.shield = 0;
+          e.hp -= overflow;
+          sfx.shieldBreak();
+          addShake(4);
+          spawnBurst(e.x - 16, e.y, "#22d3ee", 14);
+          spawnFloatText(e.x, e.y - 36, "SHIELD DOWN!", "#22d3ee", 13);
+        } else {
+          sfx.shieldHit();
+          spawnBurst(p.x, p.y, "#67e8f9", 6);
+          spawnFloatText(e.x, e.y - 20, `-${p.dmg} SHD`, "#67e8f9", 12);
+        }
+      } else {
+        e.hp -= p.dmg;
+      if (p.slow) { e.slowTimer = Math.max(e.slowTimer || 0, p.slow); }
+        sfx.hit();
+        spawnBurst(p.x, p.y, "#38bdf8", 6);
+        spawnFloatText(e.x, e.y - 18, `-${p.dmg}`, "#fca5a5", 13);
+      }
+
+      if (e.hp <= 0) {
+        const reward = ENEMY_DEFS[e.type].reward;
+        watts += reward;
+        if (e.type === "cloud_boss") {
+          addShake(14);
+          sfx.bossDown();
+          spawnBurst(e.x, e.y, "#e11d48", 32);
+          spawnBurst(e.x, e.y, "#facc15", 20);
+          spawnFloatText(e.x, e.y - 42, `BOSS DOWN! +${reward}W`, "#facc15", 20);
+        } else {
+          addShake(5);
+          sfx.enemyDown();
+          spawnBurst(e.x, e.y, ENEMY_DEFS[e.type].color, 14);
+          spawnFloatText(e.x, e.y - 34, `+${reward}W`, "#facc15", 16);
+        }
+        if (typeof addOverclockCharge === "function") addOverclockCharge(e.type === "cloud_boss" ? 25 : 8);
+        enemies.splice(hitIdx, 1);
+        syncHud();
+      }
+    }
+  }
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
+    e.knockback = Math.max(0, e.knockback - dt * 32);
+
+    if (e.type === "cloud_boss") {
+      e.summonTimer -= dt;
+      if (e.summonTimer <= 0) {
+        e.summonTimer = 8.0;
+        const adjRows = [e.row - 1, e.row + 1].filter(r => r >= 0 && r < ROWS);
+        if (adjRows.length > 0) {
+          const summonRow = adjRows[Math.floor(Math.random() * adjRows.length)];
+          const minionType = Math.random() < 0.5 ? "sub_drone" : "cloud_drone";
+          spawnEnemy(minionType, summonRow, Math.min(canvas.width - 20, e.x + 25));
+          sfx.bossAlert();
+          spawnFloatText(e.x, e.y - 48, "DEPLOYING MINION!", "#fb7185", 14);
+        }
+      }
+    }
+
+    const blocker = defenders.find(d =>
+      d.type !== "jarvis" &&
+      d.row === e.row &&
+      Math.abs((d.col * CELL_W + CELL_W / 2) - e.x) < (e.type === "cloud_boss" ? 50 : 42)
+    );
+
+    if (blocker) {
+      e.biteTimer -= dt;
+      if (e.biteTimer <= 0) {
+        blocker.hp -= e.dmg;
+        blocker.hitFlash = 1.0;
+        e.biteTimer = e.type === "cloud_boss" ? 1.1 : 0.9;
+        addShake(e.type === "cloud_boss" ? 5 : 2.5);
+        sfx.hit();
+        spawnBurst(blocker.col * CELL_W + CELL_W * 0.7, e.y, "#f87171", 4);
+        spawnFloatText(blocker.col * CELL_W + CELL_W / 2, blocker.row * CELL_H + 22, `-${e.dmg}`, "#fb7185", 13);
+      }
+    } else {
+      if (e.slowTimer > 0) e.slowTimer -= dt;
+      e.x -= e.speed * (e.slowTimer > 0 ? 0.5 : 1) * getCoolerSlow(e) * dt * getFlashlightSlowMult(e) * getDifficultySpeedMult() * getVpnSpeedMult();
+    }
+
+    if (e.x < 12) {
+      const dmgToRack = e.type === "cloud_boss" ? 3 : 1;
+      enemies.splice(i, 1);
+      rackHp = Math.max(0, rackHp - dmgToRack);
+      addShake(e.type === "cloud_boss" ? 14 : 9);
+      sfx.rackHit();
+      spawnFloatText(84, e.y, `-${dmgToRack} RACK HP!`, "#f87171", 16);
+      syncHud();
+      if (rackHp <= 0) triggerGameOver();
+    }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.life -= dt;
+    if (pt.life <= 0) particles.splice(i, 1);
+  }
+
+  for (let i = floatTexts.length - 1; i >= 0; i--) {
+    const ft = floatTexts[i];
+    ft.y -= 32 * dt;
+    ft.life -= dt;
+    if (ft.life <= 0) floatTexts.splice(i, 1);
+  }
+}
+
+// ==========================================
+// 8. RENDERING
+// ==========================================
+function drawGrid() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const x = c * CELL_W;
+      const y = r * CELL_H;
+      if (c === 0) {
+        ctx.fillStyle = (r % 2 === 0) ? "#1c242c" : "#171e25";
+        ctx.fillRect(x, y, CELL_W, CELL_H);
+        // Rack Zone hazard stripe along the left edge
+        ctx.fillStyle = "#facc15";
+        for (let s = 0; s < CELL_H; s += 16) {
+          ctx.fillRect(x, y + s, 6, 8);
+        }
+      } else if (c === COLS - 1) {
+        ctx.fillStyle = (r % 2 === 0) ? "#222933" : "#1c222b";
+        ctx.fillRect(x, y, CELL_W, CELL_H);
+      } else {
+        ctx.fillStyle = (r + c) % 2 === 0 ? getRoundTheme().tileA : getRoundTheme().tileB;
+        ctx.fillRect(x, y, CELL_W, CELL_H);
+      }
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, CELL_W, CELL_H);
+    }
+  }
+}
+
+function drawBossBar() {
+  const boss = enemies.find(e => e.type === "cloud_boss");
+  if (!boss) return;
+  const barW = 520;
+  const barH = 16;
+  const bx = (canvas.width - barW) / 2;
+  const by = 14;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.fillRect(bx - 4, by - 4, barW + 8, barH + 8);
+  ctx.strokeStyle = "#e11d48";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx - 4, by - 4, barW + 8, barH + 8);
+
+  const hpRatio = Math.max(0, boss.hp / boss.maxHp);
+  ctx.fillStyle = "#e11d48";
+  ctx.fillRect(bx, by, barW * hpRatio, barH);
+
+  if (boss.shield > 0 && boss.maxShield > 0) {
+    const shRatio = Math.max(0, boss.shield / boss.maxShield);
+    ctx.fillStyle = "#22d3ee";
+    ctx.fillRect(bx, by + barH - 5, barW * shRatio, 5);
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 11px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText(`CLOUDHOME CEO  ${Math.ceil(boss.hp)}/${boss.maxHp}` + (boss.shield > 0 ? `  [SHIELD ${Math.ceil(boss.shield)}]` : ""), canvas.width / 2, by + 12);
+}
+
+function drawPixelMarcus(cx, cy, t, lvl) {
+  // Base chassis (Dell-style dark metal)
+  ctx.fillStyle = "#334155"; ctx.fillRect(cx - 24, cy + 12, 48, 12);
+  ctx.fillStyle = "#475569"; ctx.fillRect(cx - 20, cy + 8, 40, 6);
+  // Turret body
+  ctx.fillStyle = "#1e293b"; ctx.fillRect(cx - 18, cy - 14, 34, 24);
+  ctx.strokeStyle = "#090d12"; ctx.lineWidth = 2; ctx.strokeRect(cx - 18, cy - 14, 34, 24);
+  ctx.fillStyle = "#64748b"; ctx.fillRect(cx - 14, cy - 10, 12, 16);
+  // Glowing cyan plasma barrel
+  ctx.fillStyle = "#0f172a"; ctx.fillRect(cx + 12, cy - 10, 20, 12);
+  ctx.fillStyle = lvl >= 3 ? "#facc15" : "#38bdf8";
+  ctx.fillRect(cx + 16, cy - 8, 18, 8);
+  ctx.fillStyle = "#e0f2fe";
+  ctx.fillRect(cx + 28, cy - 6 + Math.sin(t * 14) * 1.5, 6, 4);
+  // Status LEDs
+  ctx.fillStyle = "#38bdf8"; ctx.fillRect(cx - 12, cy - 6, 4, 4);
+  ctx.fillStyle = "#4ade80"; ctx.fillRect(cx - 6, cy - 6, 4, 4);
+  // Side plate logo dot
+  ctx.fillStyle = "#cbd5e1"; ctx.beginPath(); ctx.arc(cx - 9, cy + 18, 3, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawPixelRackNode(cx, cy, t, lvl) {
+  // Tall server rack
+  ctx.fillStyle = "#0f172a"; ctx.fillRect(cx - 20, cy - 26, 40, 52);
+  ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.strokeRect(cx - 20, cy - 26, 40, 52);
+  // Blade slots
+  for (let i = 0; i < 4; i++) {
+    const by = cy - 20 + i * 11;
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(cx - 15, by, 30, 8);
+    // Blinking LEDs
+    const blink = Math.floor(t * 6 + i) % 2 === 0;
+    ctx.fillStyle = blink ? "#4ade80" : "#22d3ee";
+    ctx.fillRect(cx - 12, by + 2, 5, 4);
+    ctx.fillStyle = lvl >= 2 && blink ? "#facc15" : "#38bdf8";
+    ctx.fillRect(cx - 4, by + 2, 8, 4);
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(cx + 7, by + 2, 5, 4);
+  }
+  // Top power glow
+  ctx.fillStyle = lvl >= 3 ? "#facc15" : "#38bdf8";
+  ctx.fillRect(cx - 14, cy - 30, 28, 4);
+}
+
+function drawPixelFirewall(cx, cy, t, lvl) {
+  // Heavy stone/steel wall
+  ctx.fillStyle = "#475569"; ctx.fillRect(cx - 24, cy - 22, 48, 44);
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2; ctx.strokeRect(cx - 24, cy - 22, 48, 44);
+  // Brick seams
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(cx - 24, cy - 8, 48, 3);
+  ctx.fillRect(cx - 24, cy + 8, 48, 3);
+  ctx.fillRect(cx - 6, cy - 22, 3, 14);
+  ctx.fillRect(cx + 10, cy - 8, 3, 16);
+  ctx.fillRect(cx - 12, cy + 8, 3, 14);
+  // Glowing green shield emblem
+  const glow = 0.75 + Math.sin(t * 5) * 0.25;
+  ctx.fillStyle = lvl >= 3 ? "#facc15" : `rgba(74, 222, 128, ${glow})`;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 14);
+  ctx.lineTo(cx + 13, cy - 8);
+  ctx.lineTo(cx + 10, cy + 8);
+  ctx.lineTo(cx, cy + 16);
+  ctx.lineTo(cx - 10, cy + 8);
+  ctx.lineTo(cx - 13, cy - 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(cx - 2, cy - 6, 4, 12);
+  ctx.fillRect(cx - 6, cy - 2, 12, 4);
+}
+
+function drawPixelJarvis(cx, cy, t) {
+  // Wheels
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath(); ctx.arc(cx - 16, cy + 16, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 16, cy + 16, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#64748b";
+  ctx.beginPath(); ctx.arc(cx - 16, cy + 16, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 16, cy + 16, 3, 0, Math.PI * 2); ctx.fill();
+  // Robotic mower shell
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillRect(cx - 24, cy - 6, 48, 18);
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(cx - 20, cy - 14, 34, 10);
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2;
+  ctx.strokeRect(cx - 24, cy - 6, 48, 18);
+  // Angry glowing orange headlights / visor
+  ctx.fillStyle = "#fb923c";
+  ctx.fillRect(cx + 10, cy - 2, 10, 6);
+  ctx.fillStyle = "#fef08a";
+  ctx.fillRect(cx + 14, cy - 1, 5, 4);
+  // Spinning underside blade flash
+  ctx.fillStyle = Math.floor(t * 24) % 2 === 0 ? "#e2e8f0" : "#38bdf8";
+  ctx.fillRect(cx - 22, cy + 14, 44, 3);
+}
+
+function drawPixelGPU(cx, cy, t) {
+  ctx.fillStyle = "#1e293b"; ctx.fillRect(cx - 26, cy - 16, 52, 30);
+  ctx.strokeStyle = "#a3e635"; ctx.lineWidth = 2; ctx.strokeRect(cx - 26, cy - 16, 52, 30);
+  // Dual cooling fans
+  [-12, 10].forEach(ox => {
+    ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(cx + ox, cy - 1, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#a3e635"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx + ox, cy - 1, 6, t * 12, t * 12 + Math.PI * 1.4); ctx.stroke();
+  });
+  ctx.fillStyle = "#a3e635"; ctx.fillRect(cx + 22, cy - 5, 10, 8);
+}
+
+function drawPixelPiHole(cx, cy, t) {
+  // Raspberry Pi case
+  ctx.fillStyle = "#475569"; ctx.fillRect(cx - 22, cy - 10, 44, 24);
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2; ctx.strokeRect(cx - 22, cy - 10, 44, 24);
+  // Antenna
+  ctx.fillStyle = "#cbd5e1"; ctx.fillRect(cx + 12, cy - 26, 4, 16);
+  ctx.fillStyle = Math.floor(t * 8) % 2 === 0 ? "#f43f5e" : "#fb7185";
+  ctx.beginPath(); ctx.arc(cx + 14, cy - 28, 4, 0, Math.PI * 2); ctx.fill();
+  // Berry logo dot
+  ctx.fillStyle = "#f43f5e"; ctx.beginPath(); ctx.arc(cx - 2, cy + 2, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#4ade80"; ctx.fillRect(cx - 5, cy - 7, 6, 4);
+}
+
+function drawDefender(d, t) {
+  const cx = (d.type === 'jarvis' && d.sweeping) ? d.x : d.col * CELL_W + CELL_W / 2 - d.recoil;
+  const cy = d.row * CELL_H + CELL_H / 2 + Math.sin(t * 4 + d.bobOffset) * 2.5;
+  const img = sprites[d.type];
+  const lvl = d.level || 1;
+
+  ctx.save();
+  if (img) {
+    ctx.drawImage(img, cx - 36, cy - 36, 72, 72);
+  } else {
+    if (d.type === "marcus") drawPixelMarcus(cx, cy, t, lvl);
+    else if (d.type === "rack_node") drawPixelRackNode(cx, cy, t, lvl);
+    else if (d.type === 'jarvis') drawPixelJarvis(cx, cy, t);
+    else if (d.type === 'gpu') drawPixelGPU(cx, cy, t);
+    else if (d.type === 'pihole') drawPixelPiHole(cx, cy, t);
+    else drawPixelFirewall(cx, cy, t, lvl);
+  }
+  if (d.hitFlash > 0) {
+    ctx.globalAlpha = d.hitFlash * 0.55;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  if (lvl > 1) {
+    ctx.fillStyle = lvl === 3 ? "#facc15" : "#38bdf8";
+    ctx.fillRect(d.col * CELL_W + 6, d.row * CELL_H + 6, 32, 16);
+    ctx.fillStyle = "#081018";
+    ctx.font = "bold 10px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText(`LV${lvl}`, d.col * CELL_W + 22, d.row * CELL_H + 18);
+  }
+  const hpRatio = Math.max(0, d.hp / d.maxHp);
+  if (hpRatio < 1) {
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(d.col * CELL_W + 18, d.row * CELL_H + 84, 64, 6);
+    ctx.fillStyle = hpRatio > 0.4 ? "#4ade80" : "#f87171";
+    ctx.fillRect(d.col * CELL_W + 18, d.row * CELL_H + 84, 64 * hpRatio, 6);
+  }
+}
+
+function drawPixelDrone(cx, cy, t, isSub) {
+  // Rotors
+  ctx.fillStyle = isSub ? "#fb923c" : "#ef4444";
+  const w = 12 + Math.sin(t * 25) * 4;
+  ctx.fillRect(cx - 24, cy - 20, w, 4);
+  ctx.fillRect(cx + 12, cy - 20, w, 4);
+  // Arms
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(cx - 18, cy - 16, 4, 10);
+  ctx.fillRect(cx + 14, cy - 16, 4, 10);
+  // Body
+  ctx.fillStyle = isSub ? "#9a3412" : "#334155";
+  ctx.fillRect(cx - 16, cy - 10, 32, 22);
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2; ctx.strokeRect(cx - 16, cy - 10, 32, 22);
+  // Glowing cloud icon / eye
+  ctx.fillStyle = isSub ? "#facc15" : "#38bdf8";
+  ctx.beginPath();
+  ctx.arc(cx - 2, cy + 1, 7, 0, Math.PI * 2);
+  ctx.arc(cx + 5, cy + 2, 5, 0, Math.PI * 2);
+  ctx.fill();
+  // Thruster glow
+  ctx.fillStyle = isSub ? "#fb923c" : "#f87171";
+  ctx.fillRect(cx - 6, cy + 12, 12, 5 + Math.sin(t * 18) * 2);
+}
+
+function drawPixelBot(cx, cy, hasShield) {
+  // Legs / treads
+  ctx.fillStyle = "#1e293b"; ctx.fillRect(cx - 22, cy + 12, 44, 12);
+  // Armored torso
+  ctx.fillStyle = "#475569"; ctx.fillRect(cx - 20, cy - 18, 40, 32);
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2; ctx.strokeRect(cx - 20, cy - 18, 40, 32);
+  // Red visor
+  ctx.fillStyle = "#0f172a"; ctx.fillRect(cx - 14, cy - 12, 22, 8);
+  ctx.fillStyle = "#f87171"; ctx.fillRect(cx - 11, cy - 10, 14, 4);
+  // Gold padlock / paywall shield
+  ctx.fillStyle = hasShield ? "#22d3ee" : "#facc15";
+  ctx.fillRect(cx - 24, cy - 4, 18, 20);
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(cx - 18, cy + 3, 6, 7);
+  ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx - 15, cy - 4, 5, Math.PI, 0); ctx.stroke();
+}
+
+function drawPixelBoss(cx, cy, t) {
+  // Purple cape
+  ctx.fillStyle = "#7e22ce";
+  ctx.fillRect(cx - 10, cy - 22, 42, 46);
+  // Giant mech body
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(cx - 32, cy - 26, 56, 52);
+  ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3;
+  ctx.strokeRect(cx - 32, cy - 26, 56, 52);
+  // Crown
+  ctx.fillStyle = "#facc15";
+  ctx.beginPath();
+  ctx.moveTo(cx - 24, cy - 26);
+  ctx.lineTo(cx - 24, cy - 42);
+  ctx.lineTo(cx - 12, cy - 34);
+  ctx.lineTo(cx - 4, cy - 46);
+  ctx.lineTo(cx + 4, cy - 34);
+  ctx.lineTo(cx + 16, cy - 42);
+  ctx.lineTo(cx + 16, cy - 26);
+  ctx.closePath();
+  ctx.fill();
+  // Glowing red eyes
+  ctx.fillStyle = "#0f172a"; ctx.fillRect(cx - 24, cy - 18, 34, 12);
+  ctx.fillStyle = Math.floor(t * 6) % 2 === 0 ? "#ef4444" : "#fb7185";
+  ctx.fillRect(cx - 20, cy - 15, 10, 6);
+  ctx.fillRect(cx - 4, cy - 15, 10, 6);
+  // Giant gold $ chest
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 28px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText("$", cx - 4, cy + 20);
+}
+
+function drawEnemy(e, t) {
+  const def = ENEMY_DEFS[e.type];
+  const cx = e.x + e.knockback;
+  const cy = e.y + Math.sin(t * (e.type === "sub_drone" ? 10 : 5) + e.bobOffset) * 3;
+  const img = sprites[e.type];
+  const drawSize = e.type === "cloud_boss" ? 96 : 72;
+
+  ctx.save();
+  if (img) {
+    ctx.drawImage(img, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
+  } else {
+    if (e.type === "cloud_drone") drawPixelDrone(cx, cy, t, false);
+    else if (e.type === "sub_drone") drawPixelDrone(cx, cy, t, true);
+    else if (e.type === "shielder") drawPixelBot(cx, cy, true);
+    else if (e.type === "paywall_bot") drawPixelBot(cx, cy, false);
+    else drawPixelBoss(cx, cy, t);
+  }
+
+  if (e.shield > 0) {
+    ctx.strokeStyle = "#22d3ee";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx - 4, cy, def.size + 8, Math.PI * 0.65, Math.PI * 1.35);
+    ctx.stroke();
+  }
+
+  if (e.hitFlash > 0) {
+    ctx.globalAlpha = e.hitFlash * 0.7;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(cx, cy, def.size + 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  if (e.type !== "cloud_boss") {
+    const hpRatio = Math.max(0, e.hp / e.maxHp);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(cx - 26, e.y - 40, 52, 5);
+    ctx.fillStyle = "#f87171";
+    ctx.fillRect(cx - 26, e.y - 40, 52 * hpRatio, 5);
+    if (e.shield > 0 && e.maxShield > 0) {
+      const shRatio = Math.max(0, e.shield / e.maxShield);
+      ctx.fillStyle = "#22d3ee";
+      ctx.fillRect(cx - 26, e.y - 46, 52 * shRatio, 4);
+    }
+  }
+}
+
+function drawProjectile(p) {
+  for (let i = 0; i < p.trail.length; i++) {
+    const pt = p.trail[i];
+    ctx.fillStyle = `rgba(56, 189, 248, ${(i + 1) / p.trail.length * 0.4})`;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 4 + i * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const img = sprites.packet;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.spin);
+  if (img) {
+    ctx.drawImage(img, -12, -12, 24, 24);
+  } else {
+    ctx.fillStyle = p.color || "#7dd3fc";
+    ctx.fillRect(-6, -6, 12, 12);
+    ctx.strokeStyle = "#ffffff";
+    ctx.strokeRect(-6, -6, 12, 12);
+  }
+  ctx.restore();
+}
+
+
+function startNextRound() {
+  round += 1; if (typeof saveGameState === "function") saveGameState();
+  wave = round;
+  watts = 250 + (round - 1) * 50; // fresh starting budget per round, scaling slightly up
+  if (Array.isArray(defenders)) defenders.length = 0;
+  if (Array.isArray(projectiles)) projectiles.length = 0;
+  if (Array.isArray(enemies)) enemies.length = 0;
+  if (typeof particles !== "undefined" && Array.isArray(particles)) particles.length = 0;
+  roundPhase = "normal";
+  roundSpawnsLeft = 12 + round * 4;
+  roundWarningTimer = 0;
+  finalWaveLeft = 0;
+  spawnTimer = 4.5;
+  roundBanner = `ROUND ${round} — ${getRoundTheme().name}`;
+  roundBannerTimer = 2.5;
+  mode = "playing";
+  if (typeof syncHud === "function") syncHud();
+  if (typeof updateMusicPlayback === "function") updateMusicPlayback();
+}
+
+function drawRoundBanner() {
+  if (roundBannerTimer > 0 && roundBanner) {
+    const alpha = Math.min(1, roundBannerTimer);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(8, 16, 24, 0.88)";
+    ctx.fillRect(0, canvas.height / 2 - 44, canvas.width, 88);
+    ctx.strokeStyle = roundPhase === "warning" ? "#ef4444" : roundPhase === "cleared" ? "#4ade80" : "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(0, canvas.height / 2 - 44, canvas.width, 88);
+
+    ctx.textAlign = "center";
+    ctx.font = roundPhase === "warning" ? "bold 22px Courier New" : "bold 28px Courier New";
+    ctx.fillStyle = roundPhase === "warning" ? "#f87171" : roundPhase === "cleared" ? "#4ade80" : "#facc15";
+    ctx.fillText(roundBanner, canvas.width / 2, canvas.height / 2 + 8);
+
+    if (roundPhase === "cleared") {
+      ctx.font = "bold 14px Courier New";
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillText("Click anywhere on the grid to start Round " + (round + 1) + " (+150W)", canvas.width / 2, canvas.height / 2 + 32);
+    }
+    ctx.restore();
+  }
+}
+
+
+function getRoundTheme() {
+  const r = (typeof round !== "undefined" ? round : 1);
+  if (r <= 2) return { bg: "#08121a", tileA: "#0f2230", tileB: "#142d40", border: "#1e4b66", name: "BOOT SEQUENCE" };
+  if (r <= 4) return { bg: "#06140e", tileA: "#0b2419", tileB: "#103223", border: "#1b5c3e", name: "LAN ACTIVE" };
+  if (r <= 6) return { bg: "#171006", tileA: "#281b0b", tileB: "#36240e", border: "#784c14", name: "THERMAL LOAD" };
+  if (r <= 8) return { bg: "#18080a", tileA: "#2b0f13", tileB: "#3a1419", border: "#7a222b", name: "RED ALERT" };
+  return { bg: "#10081c", tileA: "#1c0f30", tileB: "#261542", border: "#5b2f91", name: "OVERCLOCKED" };
+}
+
+
+
+function drawCoolerAura(d, cx, cy) {
+  const pulse = 0.55 + 0.25 * Math.sin(performance.now() * 0.005);
+  if (d.type === "cooler") {
+    const lvl = COOLER_LEVELS[(d.level || 1) - 1] || COOLER_LEVELS[0];
+    ctx.save();
+    // Subtle tile highlights for buffed range
+    ctx.fillStyle = `rgba(0, 229, 255, ${0.09 * pulse})`;
+    for (let r = Math.max(0, d.row - 1); r <= Math.min(ROWS - 1, d.row + 1); r++) {
+      for (let c = Math.max(0, d.col - 1); c <= Math.min(COLS - 1, d.col + lvl.forward); c++) {
+        if (r === d.row && c === d.col) continue;
+        const dRow = Math.abs(r - d.row);
+        const dCol = c - d.col;
+        const ortho = (dRow === 1 && Math.abs(dCol) === 0) || (dRow === 0 && Math.abs(dCol) === 1);
+        const diag = dRow === 1 && Math.abs(dCol) === 1;
+        const fwd = dRow === 0 && dCol > 0 && dCol <= lvl.forward;
+        if (ortho || (lvl.diag && diag) || fwd) {
+          ctx.fillRect(c * CELL_W + 2, r * CELL_H + 2, CELL_W - 4, CELL_H - 4);
+        }
+      }
+    }
+    // Pulsing cyan ring around the Cooler itself
+    ctx.strokeStyle = `rgba(0, 229, 255, ${0.75 * pulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.min(CELL_W, CELL_H) * 0.42, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (d.isCooled) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(0, 229, 255, ${0.65 * pulse})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.min(CELL_W, CELL_H) * 0.44, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+
+let laneSweepers = [];
+
+function initLaneSweepers() {
+  laneSweepers = [];
+  const rows = (typeof ROWS !== "undefined") ? ROWS : 5;
+  for (let r = 0; r < rows; r++) {
+    laneSweepers.push({
+      row: r,
+      x: 14,
+      active: false,
+      used: false
+    });
+  }
+}
+
+
+let lastSweeperRestockRound = -1;
+function checkRestockLaneSweepers() {
+  if (typeof round === "undefined" || typeof laneSweepers === "undefined") return;
+  if (round > 0 && round % 5 === 0 && round !== lastSweeperRestockRound) {
+    lastSweeperRestockRound = round;
+    let restocked = 0;
+    for (const sw of laneSweepers) {
+      if (sw.used) {
+        sw.x = 14;
+        sw.active = false;
+        sw.used = false;
+        restocked++;
+      }
+    }
+    if (restocked > 0 && typeof roundBanner !== "undefined") {
+      roundBanner = `ROUND ${round} — ${restocked} BACKUP MOWER(S) RESTOCKED!`;
+      roundBannerTimer = 2.5;
+    }
+  }
+}
+
+function updateLaneSweepers(dt) {
+  if (typeof laneSweepers !== "undefined" && laneSweepers.length === 0 && typeof initLaneSweepers === "function") {
+    initLaneSweepers();
+  }
+  if (typeof enemies === "undefined") return;
+  for (const sw of laneSweepers) {
+    if (sw.used) continue;
+
+    // Trigger when an enemy reaches the left edge of this lane
+    if (!sw.active) {
+      const threat = enemies.some(e => e.row === sw.row && e.x <= 42);
+      if (threat) {
+        sw.active = true;
+        if (typeof addShake === "function") addShake(6);
+        if (typeof spawnFloatText === "function") {
+          spawnFloatText(60, sw.row * CELL_H + CELL_H / 2 - 14, "BACKUP MOWER!", "#fb923c", 15);
+        }
+      }
+      continue;
+    }
+
+    // Roll across the lane and wipe enemies
+    sw.x += 520 * dt;
+    for (let ei = enemies.length - 1; ei >= 0; ei--) {
+      const e = enemies[ei];
+      if (e.row === sw.row && Math.abs(e.x - sw.x) < 34) {
+        if (typeof spawnBurst === "function") spawnBurst(e.x, e.y, "#fb923c", 14);
+        if (e.type === "cloud_boss") {
+          e.hp -= 400;
+          if (typeof spawnFloatText === "function") spawnFloatText(e.x, e.y - 28, "MOWER -400!", "#fb923c", 16);
+          if (e.hp <= 0) {
+            enemies.splice(ei, 1);
+            if (typeof addOverclockCharge === "function") addOverclockCharge(25);
+          }
+        } else {
+          if (typeof spawnFloatText === "function") spawnFloatText(e.x, e.y - 22, "SWEEPED!", "#facc15", 14);
+          enemies.splice(ei, 1);
+          if (typeof addOverclockCharge === "function") addOverclockCharge(8);
+        }
+      }
+    }
+
+    if (sw.x > canvas.width + 50) {
+      sw.used = true;
+    }
+  }
+}
+
+if (typeof laneSweepers !== 'undefined' && laneSweepers.length === 0) initLaneSweepers(); // boot
+
+function drawLaneSweepers() {
+  for (const sw of laneSweepers) {
+    if (sw.used) continue;
+    const cy = sw.row * CELL_H + CELL_H / 2;
+    ctx.save();
+    // Base chassis
+    ctx.fillStyle = sw.active ? "#f97316" : "#475569";
+    ctx.strokeStyle = sw.active ? "#fef08a" : "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.fillRect(sw.x - 10, cy - 12, 26, 24);
+    ctx.strokeRect(sw.x - 10, cy - 12, 26, 24);
+    // Front blade bar
+    ctx.fillStyle = sw.active ? "#fef08a" : "#cbd5e1";
+    ctx.fillRect(sw.x + 14, cy - 14, 5, 28);
+    // Small indicator LED
+    ctx.fillStyle = sw.active ? "#ef4444" : "#22c55e";
+    ctx.beginPath();
+    ctx.arc(sw.x + 2, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawOverclockFX() {
+  if (typeof overclockTimer === "undefined" || overclockTimer <= 0) return;
+  const now = performance.now();
+  const pulse = 0.65 + 0.35 * Math.sin(now * 0.025);
+  ctx.save();
+  for (const d of defenders) {
+    if (d.type !== "marcus" && d.type !== "gpu" && d.type !== "pihole") continue;
+    const cx = (d.col + 0.5) * CELL_W;
+    const cy = (d.row + 0.5) * CELL_H;
+    const r = Math.min(CELL_W, CELL_H) * 0.43;
+
+    // Pulsing orange outline (cyan-tinted outer glow if cooled)
+    ctx.strokeStyle = `rgba(251, 146, 60, ${0.85 * pulse})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3 orbiting sparks
+    ctx.fillStyle = `rgba(253, 224, 71, ${0.9 * pulse})`;
+    for (let k = 0; k < 3; k++) {
+      const angle = now * 0.008 + (k * Math.PI * 2) / 3 + d.col * 0.7;
+      const sr = r + 3 + Math.sin(now * 0.02 + k) * 3;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(angle) * sr, cy + Math.sin(angle) * sr, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+
+function drawLowRackWarning() {
+  if (typeof rackHp === "undefined") return;
+  const maxHp = (typeof maxRackHp !== "undefined" ? maxRackHp : 100);
+  const ratio = rackHp / maxHp;
+  if (ratio >= 0.30 || rackHp <= 0) return;
+
+  const urgency = Math.min(1, (0.30 - ratio) / 0.30);
+  const pulse = 0.55 + 0.45 * Math.sin(performance.now() * (0.008 + urgency * 0.01));
+  const alpha = (0.28 + urgency * 0.25) * pulse;
+
+  ctx.save();
+  const outerR = Math.max(canvas.width, canvas.height) * 0.72;
+  const grad = ctx.createRadialGradient(
+    canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.28,
+    canvas.width / 2, canvas.height / 2, outerR
+  );
+  grad.addColorStop(0, "rgba(220, 38, 38, 0)");
+  grad.addColorStop(1, `rgba(220, 38, 38, ${alpha})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle top warning label
+  ctx.fillStyle = `rgba(248, 113, 113, ${0.7 + 0.3 * pulse})`;
+  ctx.font = "bold 13px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(`⚠ RACK CRITICAL: ${Math.ceil(rackHp)} HP`, canvas.width / 2, canvas.height - 14);
+  ctx.restore();
+}
+
+function drawWhackMoles() {
+  if (roundMode !== "whack") return;
+  for (const m of moles) {
+    if (m.isGoodPacket) {
+      ctx.save();
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(m.col * CELL_W + 6, m.row * CELL_H + 6, CELL_W - 12, CELL_H - 12);
+      ctx.restore();
+    }
+    const x = (typeof GRID_X !== "undefined" ? GRID_X : 60) + m.col * (typeof CELL_W !== "undefined" ? CELL_W : 80) + (typeof CELL_W !== "undefined" ? CELL_W : 80) / 2;
+    const y = (typeof GRID_Y !== "undefined" ? GRID_Y : 80) + m.row * (typeof CELL_H !== "undefined" ? CELL_H : 80) + (typeof CELL_H !== "undefined" ? CELL_H : 80) / 2;
+    const pct = Math.max(0, m.life / m.maxLife);
+
+    ctx.save();
+    // Dark rack hatch hole
+    ctx.fillStyle = "#05090d";
+    ctx.beginPath();
+    ctx.ellipse(x, y + 12, 28, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#f97316";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Popping CloudHome bot head
+    const popY = y - 8 + (1 - pct) * 8;
+    ctx.fillStyle = round >= 9 ? "#ef4444" : "#f59e0b";
+    ctx.beginPath();
+    ctx.arc(x, popY, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Eyes
+    ctx.fillStyle = "#08121a";
+    ctx.fillRect(x - 8, popY - 5, 5, 5);
+    ctx.fillRect(x + 3, popY - 5, 5, 5);
+
+    // Remaining time ring text
+    ctx.fillStyle = "#fde047";
+    ctx.font = "bold 11px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("HIT!", x, popY + 26);
+    ctx.restore();
+  }
+
+  // Mini progress counter at top center
+  ctx.save();
+  ctx.fillStyle = "rgba(8,16,24,0.85)";
+  ctx.fillRect(canvas.width / 2 - 120, 8, 240, 26);
+  ctx.strokeStyle = "#f59e0b";
+  ctx.strokeRect(canvas.width / 2 - 120, 8, 240, 26);
+  ctx.fillStyle = "#fde047";
+  ctx.font = "bold 13px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText(`WHACK-A-BOT: ${whackKills} / ${whackGoal}`, canvas.width / 2, 26);
+  ctx.restore();
+}
+
+
+
+function getGeneratorWatts() {
+  const r = (typeof round !== "undefined" ? round : 1);
+  return r >= 6 ? 25 : 15;
+}
+
+function getActiveRows() {
+  const r = (typeof round !== "undefined" ? round : 1);
+  if (r === 1) return [2];          // 1 middle lane
+  if (r === 2) return [1, 2, 3];    // 3 center lanes
+  return [0, 1, 2, 3, 4];           // all 5 lanes
+}
+
+function getUnlockedRound(type) {
+  const map = {
+    marcus: 1,
+    rack: 1,
+    rack_node: 1,
+    firewall: 2,
+    pihole: 3,
+    pi_hole: 3,
+    dns: 3,
+    gpu: 10,
+    gpu_accel: 10,
+    jarvis: 15
+  };
+  return map[String(type || "").toLowerCase()] || 1;
+}
+
+function isUnitUnlocked(type) {
+  const r = (typeof round !== "undefined" ? round : 1);
+  return r >= getUnlockedRound(type);
+}
+
+function drawLockedLaneOverlay() {
+  const active = getActiveRows();
+  const gx = (typeof GRID_X !== "undefined" ? GRID_X : 0);
+  const gy = (typeof GRID_Y !== "undefined" ? GRID_Y : 0);
+  const cw = (typeof CELL_W !== "undefined" ? CELL_W : 80);
+  const ch = (typeof CELL_H !== "undefined" ? CELL_H : 80);
+  ctx.save();
+  for (let r = 0; r < ROWS; r++) {
+    if (!active.includes(r)) {
+      ctx.fillStyle = "rgba(4, 8, 12, 0.72)";
+      ctx.fillRect(gx, gy + r * ch, COLS * cw, ch);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+      ctx.strokeRect(gx, gy + r * ch, COLS * cw, ch);
+      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.font = "bold 12px Courier New";
+      ctx.textAlign = "center";
+      ctx.fillText(`LANE LOCKED (ROUND ${r === 1 || r === 3 ? 2 : 3})`, gx + (COLS * cw) / 2, gy + r * ch + ch / 2 + 4);
+    }
+  }
+  ctx.restore();
+}
+
+function render(now) {
+  const t = now / 1000;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.save();
+  if (shakeMag > 0.2) {
+    ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
+  }
+
+  drawGrid();
+  defenders.forEach(d => drawDefender(d, t));
+  enemies.forEach(e => drawEnemy(e, t));
+  projectiles.forEach(p => drawProjectile(p));
+
+  particles.forEach(pt => {
+    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+  });
+  ctx.globalAlpha = 1;
+
+  ctx.textAlign = "center";
+  floatTexts.forEach(ft => {
+    ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+    ctx.font = `bold ${ft.size}px Courier New`;
+    ctx.fillStyle = "#000000";
+    ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+    ctx.fillStyle = ft.color;
+    ctx.fillText(ft.text, ft.x, ft.y);
+  });
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  drawBossBar();
+  drawWhackMoles();
+  drawLaneSweepers();
+  drawOverclockFX();
+  drawVpnFX();
+  drawDnsSinkholeFX();
+  drawUpsBlackoutFX();
+  drawLowRackWarning();
+  drawExtraEnemyOverlay();
+  drawLockedLaneOverlay();
+  drawRoundBanner();
+}
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
+  render(now);
+  requestAnimationFrame(loop);
+}
+
+resetGameData();
+requestAnimationFrame(loop);
+
+
+let gameDifficulty = localStorage.getItem("bareMetalDifficulty") || "medium";
+
+function getDifficultySpeedMult() {
+  if (gameDifficulty === "easy") return 0.75;
+  if (gameDifficulty === "hard") return 1.35;
+  return 1.0;
+}
+
+function setGameDifficulty(mode) {
+  gameDifficulty = mode;
+  localStorage.setItem("bareMetalDifficulty", mode);
+  ["easy", "medium", "hard"].forEach(m => {
+    const b = document.getElementById("diffBtn_" + m);
+    if (!b) return;
+    if (m === mode) {
+      b.style.background = m === "easy" ? "#16a34a" : (m === "hard" ? "#dc2626" : "#d97706");
+      b.style.borderColor = "#fef08a";
+      b.style.color = "#fff";
+    } else {
+      b.style.background = "#1e293b";
+      b.style.borderColor = "#475569";
+      b.style.color = "#94a3b8";
+    }
+  });
+  if (typeof roundBanner !== "undefined") {
+    roundBanner = "DIFFICULTY: " + mode.toUpperCase();
+    roundBannerTimer = 1.8;
+  }
+}
+
+
+let vpnActive = false;
+let vpnTimer = 0;
+let vpnCooldown = 0;
+let vpnUsesLeft = 3;
+let overclockUsesLeft = 2;
+
+function triggerVpnTunnel() {
+  if (vpnActive || vpnCooldown > 0) return;
+  if (vpnUsesLeft <= 0) {
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "VPN EXHAUSTED — NO TUNNELS LEFT";
+      roundBannerTimer = 1.8;
+    }
+    return;
+  }
+  vpnUsesLeft--;
+  vpnActive = true;
+  vpnTimer = 10.0;
+  vpnCooldown = 30.0;
+  if (typeof roundBanner !== "undefined") {
+    roundBanner = "VPN TUNNEL ENGAGED — TRAFFIC ENCRYPTED (10s)";
+    roundBannerTimer = 2.2;
+  }
+  if (typeof addShake === "function") addShake(4);
+  updateVpnBtn();
+}
+
+function getVpnSpeedMult() {
+  return vpnActive ? 0.5 : 1.0;
+}
+
+function updateVpnTunnel(dt) {
+  if (vpnActive) {
+    vpnTimer -= dt;
+    if (vpnTimer <= 0) {
+      vpnActive = false;
+      vpnTimer = 0;
+    }
+  }
+  if (vpnCooldown > 0) {
+    vpnCooldown = Math.max(0, vpnCooldown - dt);
+  }
+  updateVpnBtn();
+}
+
+function updateVpnBtn() {
+  const b = document.getElementById("vpnBtn");
+  if (!b) return;
+  if (vpnActive) {
+    b.textContent = `VPN ON ${Math.ceil(vpnTimer)}s`;
+    b.style.background = "#0891b2";
+    b.style.borderColor = "#67e8f9";
+    b.style.color = "#fff";
+  } else if (vpnUsesLeft <= 0) {
+    b.textContent = "VPN EMPTY (0)";
+    b.style.background = "#1e293b";
+    b.style.borderColor = "#475569";
+    b.style.color = "#64748b";
+  } else if (vpnCooldown > 0) {
+    b.textContent = `VPN ${Math.ceil(vpnCooldown)}s (${vpnUsesLeft})`;
+    b.style.background = "#1e293b";
+    b.style.borderColor = "#475569";
+    b.style.color = "#94a3b8";
+  } else {
+    b.textContent = vpnUsesLeft > 0 ? `VPN [V] (${vpnUsesLeft})` : "VPN (0)";
+    b.style.background = "#0f766e";
+    b.style.borderColor = "#5eead4";
+    b.style.color = "#fff";
+  }
+}
+
+function drawVpnFX() {
+  if (!vpnActive || typeof ctx === "undefined" || typeof canvas === "undefined") return;
+  ctx.save();
+  const pulse = 0.25 + 0.12 * Math.sin(performance.now() * 0.008);
+  ctx.strokeStyle = `rgba(34, 211, 238, ${pulse + 0.35})`;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, canvas.width - 6, canvas.height - 6);
+  ctx.fillStyle = "rgba(6, 182, 212, 0.07)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+}
+
+window.addEventListener("keydown", e => {
+  if (e.key === "v" || e.key === "V") triggerVpnTunnel();
+});
+
+function saveGameState() {
+  try {
+    const state = {
+      round: typeof round !== "undefined" ? round : 1,
+      watts: typeof watts !== "undefined" ? watts : 0,
+      rackHp: typeof rackHp !== "undefined" ? rackHp : 100,
+      overclockCharge: typeof overclockCharge !== "undefined" ? overclockCharge : 0,
+      fiberFireMult: typeof fiberFireMult !== "undefined" ? fiberFireMult : 1,
+      vpnUsesLeft: typeof vpnUsesLeft !== "undefined" ? vpnUsesLeft : 3,
+      overclockUsesLeft: typeof overclockUsesLeft !== "undefined" ? overclockUsesLeft : 2,
+      defenders: typeof defenders !== "undefined" ? JSON.parse(JSON.stringify(defenders)) : [],
+      laneSweepers: typeof laneSweepers !== "undefined" ? JSON.parse(JSON.stringify(laneSweepers)) : []
+    };
+    localStorage.setItem("bareMetalDefenseSave", JSON.stringify(state));
+    const btn = document.getElementById("saveGameBtn");
+    if (btn) {
+      btn.textContent = "SAVED R" + state.round + "!";
+      setTimeout(() => { btn.textContent = "SAVE"; }, 1800);
+    }
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "GAME SAVED AT ROUND " + state.round;
+      roundBannerTimer = 2.0;
+    }
+  } catch (err) {
+    console.error("Save failed:", err);
+  }
+}
+
+function loadGameState() {
+  try {
+    const raw = localStorage.getItem("bareMetalDefenseSave");
+    if (!raw) {
+      const btn = document.getElementById("loadGameBtn");
+      if (btn) {
+        btn.textContent = "NO SAVE";
+        setTimeout(() => { btn.textContent = "LOAD"; }, 1500);
+      }
+      return;
+    }
+    const state = JSON.parse(raw);
+    if (typeof round !== "undefined") round = state.round || 1;
+    if (typeof watts !== "undefined") watts = state.watts || 0;
+    if (typeof rackHp !== "undefined") rackHp = state.rackHp || 100;
+    if (typeof overclockCharge !== "undefined") overclockCharge = state.overclockCharge || 0;
+    if (typeof fiberFireMult !== "undefined") fiberFireMult = state.fiberFireMult || 1;
+    if (typeof vpnUsesLeft !== "undefined") vpnUsesLeft = (state.vpnUsesLeft !== undefined) ? state.vpnUsesLeft : 3;
+    if (typeof overclockUsesLeft !== "undefined") overclockUsesLeft = (state.overclockUsesLeft !== undefined) ? state.overclockUsesLeft : 2;
+    if (typeof defenders !== "undefined" && Array.isArray(state.defenders)) defenders = state.defenders;
+    if (typeof laneSweepers !== "undefined") {
+      if (Array.isArray(state.laneSweepers) && state.laneSweepers.length > 0) {
+        laneSweepers = state.laneSweepers;
+      } else if (typeof initLaneSweepers === "function") {
+        initLaneSweepers();
+      }
+    }
+    if (typeof enemies !== "undefined") enemies = [];
+    if (typeof projectiles !== "undefined") projectiles = [];
+    if (typeof syncHud === "function") syncHud();
+    if (typeof updateOverclockBtn === "function") updateOverclockBtn();
+    if (typeof updateFiberBadge === "function") updateFiberBadge();
+    if (typeof roundBanner !== "undefined") {
+      roundBanner = "LOADED ROUND " + state.round + "!";
+      roundBannerTimer = 2.5;
+    }
+    const btn = document.getElementById("loadGameBtn");
+    if (btn) {
+      btn.textContent = "LOADED!";
+      setTimeout(() => { btn.textContent = "LOAD"; }, 1500);
+    }
+  } catch (err) {
+    console.error("Load failed:", err);
+  }
+}
+
+</script>
+<div style="position:fixed;right:18px;bottom:136px;z-index:50;">
+  <button id="vpnBtn" onclick="triggerVpnTunnel()" style="padding:5px 14px;font:bold 11px 'Courier New',monospace;background:#0f766e;color:#fff;border:2px solid #5eead4;border-radius:5px;cursor:pointer;min-width:118px;">VPN [V]</button>
+</div>
+<div style="position:fixed;right:18px;bottom:102px;z-index:50;display:flex;gap:4px;">
+  <button id="diffBtn_easy" onclick="setGameDifficulty('easy')" style="padding:4px 9px;font:bold 11px 'Courier New',monospace;background:#1e293b;color:#94a3b8;border:2px solid #475569;border-radius:5px;cursor:pointer;">EASY</button>
+  <button id="diffBtn_medium" onclick="setGameDifficulty('medium')" style="padding:4px 9px;font:bold 11px 'Courier New',monospace;background:#d97706;color:#fff;border:2px solid #fef08a;border-radius:5px;cursor:pointer;">MED</button>
+  <button id="diffBtn_hard" onclick="setGameDifficulty('hard')" style="padding:4px 9px;font:bold 11px 'Courier New',monospace;background:#1e293b;color:#94a3b8;border:2px solid #475569;border-radius:5px;cursor:pointer;">HARD</button>
+</div>
+<script>
+  window.addEventListener("DOMContentLoaded", () => {
+    if (typeof setGameDifficulty === "function") {
+      setGameDifficulty(localStorage.getItem("bareMetalDifficulty") || "medium");
+    }
+  });
+</script>
+<div style="position:fixed;right:18px;bottom:64px;z-index:50;display:flex;gap:8px;">
+  <button id="saveGameBtn" onclick="saveGameState()" style="padding:7px 14px;font:bold 12px 'Courier New',monospace;color:#fff;background:#0284c7;border:2px solid #7dd3fc;border-radius:6px;cursor:pointer;">SAVE</button>
+  <button id="loadGameBtn" onclick="loadGameState()" style="padding:7px 14px;font:bold 12px 'Courier New',monospace;color:#fff;background:#334155;border:2px solid #94a3b8;border-radius:6px;cursor:pointer;">LOAD</button>
+</div>
+<button id="overclockBtn" onclick="triggerOverclock()" style="position:fixed;right:18px;bottom:18px;z-index:50;padding:10px 16px;font:bold 13px 'Courier New',monospace;color:#fff;background:#ea580c;border:2px solid #fdba74;border-radius:6px;cursor:pointer;box-shadow:0 0 12px rgba(234,88,12,0.5);">OVERCLOCK [O]</button>
+<div id="lootModal" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(2,6,23,0.88);align-items:center;justify-content:center;font-family:'Courier New',monospace;">
+  <div style="background:#0f172a;border:2px solid #22c55e;border-radius:8px;padding:24px;max-width:620px;width:92%;text-align:center;box-shadow:0 0 24px rgba(34,197,94,0.35);">
+    <h2 style="margin:0 0 6px;color:#4ade80;letter-spacing:2px;font-size:18px;">[ ROUND CLEARED — SELECT UPGRADE ]</h2>
+    <p style="margin:0 0 18px;color:#94a3b8;font-size:12px;">CHOOSE ONE HARDWARE DROP BEFORE THE NEXT WAVE</p>
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+      <button onclick="applyRoundLoot('ecc')" style="flex:1;min-width:155px;padding:14px 10px;background:#1e293b;border:2px solid #38bdf8;border-radius:6px;color:#e2e8f0;cursor:pointer;font-family:inherit;">
+        <div style="color:#38bdf8;font-weight:bold;font-size:14px;margin-bottom:6px;">ECC RAM</div>
+        <div style="font-size:11px;color:#cbd5e1;">+15% All Defender HP<br>+20 Instant Repair</div>
+      </button>
+      <button onclick="applyRoundLoot('fiber')" style="flex:1;min-width:155px;padding:14px 10px;background:#1e293b;border:2px solid #facc15;border-radius:6px;color:#e2e8f0;cursor:pointer;font-family:inherit;">
+        <div style="color:#facc15;font-weight:bold;font-size:14px;margin-bottom:6px;">FIBER PATCH</div>
+        <div style="font-size:11px;color:#cbd5e1;">+10% Global Fire Rate<br>(Stacks Every Round)</div>
+      </button>
+      <button onclick="applyRoundLoot('cooler')" style="flex:1;min-width:155px;padding:14px 10px;background:#1e293b;border:2px solid #00e5ff;border-radius:6px;color:#e2e8f0;cursor:pointer;font-family:inherit;">
+        <div style="color:#00e5ff;font-weight:bold;font-size:14px;margin-bottom:6px;">SPARE COOLER</div>
+        <div style="font-size:11px;color:#cbd5e1;">+75 W Instant Credit<br>Deploy a Cooler Free</div>
+      </button>
+    </div>
+  </div>
+</div>
+<div id="fiberBadge" style="display:none;position:fixed;right:178px;bottom:22px;z-index:50;padding:6px 10px;font:bold 11px 'Courier New',monospace;color:#facc15;background:rgba(15,23,42,0.92);border:1px solid #facc15;border-radius:5px;box-shadow:0 0 8px rgba(250,204,21,0.35);">FIBER +0%</div>
+<div id="cooledBadge" style="display:none;position:fixed;right:18px;bottom:64px;z-index:50;padding:5px 10px;font:bold 11px 'Courier New',monospace;color:#00e5ff;background:rgba(15,23,42,0.92);border:1px solid #00e5ff;border-radius:5px;box-shadow:0 0 8px rgba(0,229,255,0.35);">COOLED: 0</div>
+<script>window.addEventListener("keydown",e=>{if(e.key.toLowerCase()==="l"&&typeof mode!=="undefined"&&mode==="playing"&&!(typeof paused!=="undefined"&&paused)){const lm=document.getElementById("lootModal"); if(lm&&lm.style.display==="flex") return; if(typeof rackHp!=="undefined"){rackHp=rackHp>30?20:100; if(typeof syncHud==="function") syncHud();}}});</script>
+<script>window.addEventListener("keydown",e=>{if(e.key.toLowerCase()==="l"&&typeof mode!=="undefined"&&mode==="playing"&&!(typeof paused!=="undefined"&&paused)){const lm=document.getElementById("lootModal"); if(lm&&lm.style.display==="flex") return; if(typeof rackHp!=="undefined"){rackHp=rackHp>30?20:100; if(typeof syncHud==="function") syncHud();}}});</script>
+<script>
+(() => {
+  // ===== WANDERING NPC: AISHA =====
+  const TRIAL = 6, CLICKS = 3, FEE = 40, BONUS = 25;
+  const WALK = 70, LEAVE = 170;
+  const midX = c => (c + 0.5) * CELL_W, midY = r => (r + 0.5) * CELL_H;
+  const baseUpdate = window.update;
+  const baseReset = window.resetGameData;
+  const baseOverlay = window.drawExtraEnemyOverlay;
+
+  let aisha = null, spawnIn = -1, nextRound = 3, seenRound = 0;
+
+  function sendHome(text, color) {
+    aisha.leaving = true;
+    spawnFloatText(aisha.x, aisha.y - 24, text, color, 16);
+  }
+
+  function checkRound() {
+    if (round === seenRound) return;
+    if (round < seenRound) nextRound = Math.max(3, round);
+    seenRound = round;
+    aisha = null;
+    spawnIn = -1;
+    if (round >= nextRound && roundMode !== "memory") {
+      spawnIn = 4 + Math.random() * 4;
+      nextRound = round + 2 + Math.floor(Math.random() * 2);
+    }
+  }
+
+  function expireTrial() {
+    watts = Math.max(0, watts - FEE);
+    sfx.error();
+    addShake(5);
+    sendHome(`AUTO-PAY! -${FEE}W`, "#f87171");
+    syncHud();
+    if (roundMode === "whack") return;
+
+    if (enemies.length && Math.random() < 0.5) {
+      const dist = e => Math.hypot(e.x - aisha.x, e.y - aisha.y);
+      const e = enemies.reduce((a, b) => dist(b) < dist(a) ? b : a);
+      e.shield = (e.shield || 0) + 60;
+      e.maxShield = Math.max(e.maxShield || 0, e.shield);
+      spawnFloatText(e.x, e.y - 34, "+60 SHIELD", "#22d3ee", 14);
+    } else {
+      spawnEnemy("paywall_bot", aisha.row);
+    }
+  }
+
+  window.update = dt => {
+    baseUpdate(dt);
+    if (mode !== "playing") return;
+    checkRound();
+
+    if (spawnIn > 0 && roundPhase !== "cleared") {
+      spawnIn -= dt;
+      if (spawnIn <= 0) {
+        const rows = getActiveRows();
+        const row = rows[Math.floor(Math.random() * rows.length)];
+        aisha = { row, x: canvas.width + 25, y: midY(row), time: TRIAL, clicks: 0, leaving: false };
+      }
+    }
+    if (!aisha) return;
+
+    if (roundPhase === "cleared") aisha.leaving = true;
+    if (aisha.leaving) {
+      aisha.x += LEAVE * dt;
+      if (aisha.x > canvas.width + 50) aisha = null;
+      return;
+    }
+
+    aisha.x -= WALK * dt;
+    if (aisha.x > canvas.width - 20) return;
+
+    const marcus = defenders.find(d => d.type === "marcus" && d.hp > 0 &&
+      Math.hypot((midX(d.col) - aisha.x) / CELL_W, (midY(d.row) - aisha.y) / CELL_H) <= 1.5);
+    if (marcus) {
+      watts += BONUS;
+      marcus.recoil = 6;
+      sfx.watts();
+      sendHome(`CANCELLED! +${BONUS}W`, "#4ade80");
+      syncHud();
+      return;
+    }
+
+    aisha.time -= dt;
+    if (aisha.time <= 0) expireTrial();
+  };
+
+  window.resetGameData = () => {
+    aisha = null;
+    spawnIn = -1;
+    nextRound = 3;
+    seenRound = 0;
+    baseReset();
+  };
+
+  window.addEventListener("mousedown", e => {
+    if (e.target !== canvas || e.button !== 0 || mode !== "playing" || !aisha || aisha.leaving) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * canvas.width / rect.width;
+    const y = (e.clientY - rect.top) * canvas.height / rect.height;
+    if (Math.abs(x - aisha.x) > 32 || Math.abs(y - aisha.y) > 44) return;
+
+    e.stopImmediatePropagation();
+    unlockAudio();
+    aisha.clicks++;
+    spawnFloatText(aisha.x, aisha.y - 20, `${aisha.clicks}/${CLICKS}`, "#fde047", 18);
+    if (aisha.clicks >= CLICKS) {
+      sfx.refund();
+      sendHome("OK, NO TRIAL!", "#4ade80");
+    } else sfx.deploy();
+  }, true);
+
+  function drawAisha() {
+    const a = aisha, t = performance.now() / 1000;
+    const step = Math.sin(t * 9) * 4;
+    const glow = 0.6 + 0.4 * Math.sin(t * 6);
+    const rect = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+
+    ctx.save();
+    ctx.translate(Math.round(a.x), Math.round(a.y + Math.abs(step) * 0.4));
+    if (a.leaving) ctx.scale(-1, 1);
+    rect("#1e3a8a", -9 + step, 16, 7, 14);
+    rect("#1e3a8a", 3 - step, 16, 7, 14);
+    rect("#f8fafc", -12 + step, 29, 11, 5);
+    rect("#f8fafc", 0 - step, 29, 11, 5);
+    rect("#831843", -15, -9, 30, 27);
+    rect("#ec4899", -13, -7, 26, 23);
+    rect("#be185d", -8, 6, 16, 7);
+    rect("#fbcfe8", -5, -6, 2, 8);
+    rect("#fbcfe8", 3, -6, 2, 8);
+    rect("#be185d", -14, -33, 28, 26);
+    rect("#2b1810", -11, -31, 23, 22);
+    rect("#b87952", -11, -25, 17, 16);
+    rect("#0f172a", -8, -20, 3, 4);
+    rect("#0f172a", 0, -20, 3, 4);
+    rect("#7f1d1d", -6, -13, 6, 2);
+    rect("#db2777", -22, -3, 14, 7);
+    ctx.shadowColor = "#67e8f9";
+    ctx.shadowBlur = 8 + glow * 12;
+    rect("#0f172a", -29, -14, 11, 18);
+    rect(`rgba(103,232,249,${0.65 + glow * 0.35})`, -27, -12, 7, 13);
+    ctx.restore();
+
+    if (a.leaving) return;
+    const labelY = a.row === 0 ? a.y + 42 : a.y - 48;
+    const pct = Math.max(0, a.time / TRIAL);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "bold 13px Courier New";
+    ctx.fillStyle = "rgba(8,16,24,0.88)";
+    ctx.fillRect(a.x - 66, labelY - 13, 132, 25);
+    ctx.fillStyle = "#f9a8d4";
+    ctx.fillText("Ooh free trial!", a.x, labelY - 2);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(a.x - 40, labelY + 4, 80, 5);
+    ctx.fillStyle = pct > 0.35 ? "#4ade80" : "#ef4444";
+    ctx.fillRect(a.x - 40, labelY + 4, 80 * pct, 5);
+    if (a.clicks) {
+      ctx.fillStyle = "#fde047";
+      ctx.fillText(`${a.clicks}/${CLICKS}`, a.x + 34, a.y + 5);
+    }
+    ctx.restore();
+  }
+
+  window.drawExtraEnemyOverlay = () => {
+    baseOverlay();
+    if (aisha) drawAisha();
+  };
+})();
+</script>
