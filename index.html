@@ -265,6 +265,10 @@ const playlist = [
 ];
 let trackIdx = 0;
 const bgMusic = new Audio(playlist[trackIdx]);
+const waveTrack = new Audio("Breach Warning.mp3");
+waveTrack.preload = "auto";
+waveTrack.volume = 0.85;
+waveTrack.loop = true;
 bgMusic.loop = false;
 bgMusic.volume = 0.35;
 bgMusic.addEventListener("ended", () => {
@@ -1608,6 +1612,9 @@ function update(dt) {
     }
   } else if (roundPhase === "final_wave" && finalWaveLeft <= 0 && enemies.length === 0) {
     roundPhase = "cleared";
+    waveTrack.pause();
+    waveTrack.currentTime = 0;
+    if (typeof bgMusic !== "undefined" && (typeof musicOn === "undefined" || musicOn)) bgMusic.play().catch(() => {});
     roundBanner = `ROUND ${round} CLEARED!`;
     roundBannerTimer = 999;
     if (typeof sfx !== "undefined" && sfx.wave) sfx.wave();
@@ -1625,6 +1632,9 @@ function update(dt) {
           roundPhase = "warning";
           roundWarningTimer = 3.0;
           roundBanner = "A HUGE WAVE OF CLOUDHOME BOTS IS APPROACHING!";
+          if (typeof bgMusic !== "undefined") bgMusic.pause();
+          waveTrack.currentTime = 0;
+          if (typeof musicOn === "undefined" || musicOn) waveTrack.play().catch(() => {});
           roundBannerTimer = 3.0;
           finalWaveLeft = 8 + round * 4;
           if (typeof addShake === "function") addShake(8);
