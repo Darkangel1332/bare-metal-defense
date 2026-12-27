@@ -3176,3 +3176,905 @@ function loadGameState() {
   };
 })();
 </script>
+
+<div style="position:fixed;right:18px;bottom:170px;z-index:50;">
+  <button id="tornadoBtn" onclick="triggerTornado();this.blur()" style="padding:5px 14px;font:bold 11px 'Courier New',monospace;background:#a16207;color:#fff;border:2px solid #fde047;border-radius:5px;cursor:pointer;min-width:118px;">TORNADO [T]</button>
+</div>
+<script>
+(() => {
+  // =====================================================
+  // BARE METAL DEFENSE: MINI-GAMES + FIXES + COOLER ART
+  // =====================================================
+  const W = canvas.width, H = canvas.height;
+  const TORNADO_TIME = 6, TORNADO_COOLDOWN = 25, TORNADO_USES = 3;
+  const FLASH_TIME = 30, KILL_CLICKS = 6, SHIELD_R = 48;
+  const USES_KEY = "bareMetalTornadoUses";
+  const BAR = { x: 90, y: 24, w: W - 180, h: 34 };
+  const LOCKABLE = ["marcus", "gpu", "pihole", "rack_node"];
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const box = (c, color, x, y, w, h) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+  const banner = (text, secs = 2.5) => { roundBanner = text; roundBannerTimer = secs; };
+  const midX = d => (d.col + 0.5) * CELL_W;
+  const midY = d => (d.row + 0.5) * CELL_H;
+
+  const base = {
+    update: window.update, render: window.render, reset: window.resetGameData,
+    next: window.startNextRound, pick: window.pickEnemyType, vpnTick: window.updateVpnTunnel,
+    oc: window.triggerOverclock, vpn: window.triggerVpnTunnel,
+    save: window.saveGameState, load: window.loadGameState,
+    drawEnemy: window.drawEnemy, drawDefender: window.drawDefender
+  };
+
+  // The rack has 5 HP, and the grid starts at 0,0
+  window.maxRackHp = 5;
+  window.GRID_X = 0;
+  window.GRID_Y = 0;
+
+  let flash = null, post = 0, boost = false;
+  let tornado = null, uses = TORNADO_USES, cooldown = 0;
+  let hijack = null, hijackIn = 0, shock = 0;
+  let bits = [];
+  const throws = new Map();
+  const mouse = { x: W / 2, y: H / 2 };
+  const frozen = () => !!flash || post > 0;
+
+  function clearEvents() {
+    flash = tornado = hijack = null;
+    post = hijackIn = shock = 0;
+    boost = false;
+    bits = [];
+    throws.clear();
+  }
+
+  function addBits(x, y, count, kinds, color) {
+    for (let i = 0; i < count; i++) {
+      bits.push({
+        x, y, vx: rand(-220, 220), vy: rand(-280, 60), rot: rand(0, 6.28), vr: rand(-8, 8),
+        life: rand(0.6, 1.4), kind: pick(kinds), color, size: rand(6, 16)
+      });
+    }
+  }
+
+  // =====================================================
+  // ENEMIES
+  // =====================================================
+  Object.assign(ENEMY_DEFS, {
+    bloatware:  { name: "Bloatware", hp: 210, shield: 0, speed: 18, dmg: 20, color: "#f97316", reward: 20, label: "UPD!", size: 25 },
+    mini_bloat: { name: "Mini Bloat", hp: 45, shield: 0, speed: 44, dmg: 8, color: "#fb923c", reward: 5, label: "MINI", size: 14 },
+    miner:      { name: "Crypto Miner", hp: 85, shield: 0, speed: 34, dmg: 12, color: "#f59e0b", reward: 30, label: "MINE", size: 20 },
+    phisher:    { name: "Zero-Day Phisher", hp: 110, shield: 0, speed: 40, dmg: 18, color: "#a855f7", reward: 35, label: "0DAY", size: 20 },
+    ransomware: { name: "Ransomware", hp: 420, shield: 0, speed: 10, dmg: 30, color: "#ef4444", reward: 60, label: "LOCK", size: 27 }
+  });
+  const isBloat = e => e.type === "bloatware" || e.type === "mini_bloat";
+
+  function makeSprite(paint) {
+    const s = document.createElement("canvas");
+    s.width = s.height = 72;
+    paint(s.getContext("2d"));
+    return s;
+  }
+  sprites.bloatware = makeSprite(c => {
+    box(c, "#f97316", 10, 12, 52, 48);
+    box(c, "#334155", 13, 15, 46, 42);
+    box(c, "#1668d8", 13, 15, 46, 9);
+    box(c, "#ef4444", 50, 17, 6, 5);
+    box(c, "#fef08a", 20, 29, 9, 7);
+    box(c, "#fef08a", 42, 29, 9, 7);
+    c.font = "bold 12px Courier New";
+    c.textAlign = "center";
+    c.fillText("UPD!", 36, 50);
+  });
+  sprites.mini_bloat = makeSprite(c => {
+    box(c, "#fef08a", 23, 25, 26, 24);
+    box(c, "#ea580c", 25, 27, 22, 20);
+    box(c, "#0f172a", 29, 33, 5, 5);
+    box(c, "#0f172a", 38, 33, 5, 5);
+  });
+  sprites.miner = makeSprite(c => {
+    box(c, "#f59e0b", 14, 20, 44, 34);
+    box(c, "#78350f", 17, 23, 38, 28);
+    box(c, "#ef4444", 21, 28, 10, 7);
+    box(c, "#ef4444", 41, 28, 10, 7);
+    c.fillStyle = "#fde047";
+    c.font = "bold 16px Courier New";
+    c.textAlign = "center";
+    c.fillText("₿", 36, 49);
+    box(c, "#94a3b8", 20, 54, 9, 6);
+    box(c, "#94a3b8", 43, 54, 9, 6);
+  });
+  sprites.phisher = makeSprite(c => {
+    box(c, "#a855f7", 20, 12, 32, 46);
+    box(c, "#581c87", 23, 15, 26, 43);
+    box(c, "#0f172a", 25, 22, 22, 11);
+    box(c, "#ec4899", 27, 25, 6, 5);
+    box(c, "#ec4899", 39, 25, 6, 5);
+    c.strokeStyle = "#e2e8f0";
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(14, 18);
+    c.lineTo(14, 44);
+    c.arc(19, 44, 5, Math.PI, 0, true);
+    c.stroke();
+  });
+  sprites.ransomware = makeSprite(c => {
+    c.strokeStyle = "#cbd5e1";
+    c.lineWidth = 6;
+    c.beginPath();
+    c.arc(36, 25, 13, Math.PI, 0);
+    c.stroke();
+    box(c, "#ef4444", 10, 25, 52, 38);
+    box(c, "#7f1d1d", 13, 28, 46, 32);
+    box(c, "#fde047", 19, 34, 10, 7);
+    box(c, "#fde047", 43, 34, 10, 7);
+    box(c, "#0f172a", 32, 42, 8, 13);
+  });
+
+  window.pickEnemyType = () => {
+    const r = Math.random();
+    if (round >= 8 && r < 0.05 && !enemies.some(e => e.type === "ransomware")) return "ransomware";
+    if (round >= 7 && r >= 0.05 && r < 0.15) return "phisher";
+    if (round >= 6 && r >= 0.15 && r < 0.25) return "miner";
+    const bloatChance = hijack ? 0.4 : round >= 4 ? 0.12 : 0;
+    return Math.random() < bloatChance ? "bloatware" : base.pick();
+  };
+
+  function splitBloat(e) {
+    for (const side of [-1, 1]) {
+      spawnEnemy("mini_bloat", e.row, Math.max(30, e.x + side * 14));
+      const mini = enemies[enemies.length - 1];
+      mini.hp = mini.maxHp = 45 + round * 4;
+    }
+  }
+
+  const distTo = (d, e) => Math.hypot(midX(d) - e.x, midY(d) - e.y);
+
+  function updateSpecials(dt) {
+    let drain = 0;
+    for (const e of enemies) {
+      if (e.type === "miner") drain += 2 * dt;
+      if (e.type === "phisher" && !e.revealed &&
+          defenders.some(d => distTo(d, e) < 130 || (d.type === "pihole" && d.row === e.row))) {
+        e.revealed = true;
+        spawnFloatText(e.x, e.y - 34, "EXPOSED!", "#ec4899", 14);
+      }
+      if (e.type === "ransomware") {
+        e.lockTimer = (e.lockTimer ?? 6) - dt;
+        const targets = defenders.filter(d => LOCKABLE.includes(d.type));
+        if (e.lockTimer <= 0 && targets.length) {
+          const d = targets.reduce((a, b) => distTo(b, e) < distTo(a, e) ? b : a);
+          d.freezeTimer = 2.5;
+          e.lockTimer = 6;
+          sfx.error();
+          spawnFloatText(midX(d), d.row * CELL_H + 26, "ENCRYPTED!", "#ef4444", 14);
+        }
+      }
+    }
+    if (drain > 0) {
+      watts = Math.max(0, watts - drain);
+      syncHud();
+    }
+    for (const d of defenders) {
+      if (d.freezeTimer > 0) {
+        d.freezeTimer -= dt;
+        d.timer = Math.max(d.timer, 0.05) + dt; // hold fire while locked
+      } else if (roundMode === "frenzy" && d.type !== "jarvis") {
+        d.timer -= dt; // double speed
+      }
+    }
+    if (roundMode === "frenzy") spawnTimer -= dt * 0.5;
+  }
+
+  // The game calls this only while a normal round is actually running
+  window.updateVpnTunnel = dt => {
+    base.vpnTick(dt);
+    checkRestockLaneSweepers();
+    updateSpecials(dt);
+  };
+
+  window.drawEnemy = (e, t) => {
+    ctx.save();
+    if (e.type === "phisher" && !e.revealed) ctx.globalAlpha = 0.22;
+    base.drawEnemy(e, t);
+    ctx.restore();
+  };
+
+  // =====================================================
+  // COOLER ART + RANSOMWARE LOCK
+  // =====================================================
+  const coolerArt = makeSprite(() => {});
+  const cc = coolerArt.getContext("2d");
+  sprites.cooler = coolerArt;
+  const COOLER_LOOKS = [
+    { frame: "#64748b", blade: "#38bdf8", hub: "#e2e8f0", speed: 7 },  // Air Cooler
+    { frame: "#2563eb", blade: "#22d3ee", hub: "#facc15", speed: 11 }, // AIO Liquid
+    { frame: "#a5f3fc", blade: "#f0f9ff", hub: "#00e5ff", speed: 16 }  // Cryo Loop
+  ];
+
+  function paintCooler(level, t) {
+    const look = COOLER_LOOKS[level - 1] || COOLER_LOOKS[0];
+    cc.clearRect(0, 0, 72, 72);
+    if (level >= 2) {
+      cc.strokeStyle = level === 3 ? "#00e5ff" : "#38bdf8";
+      cc.lineWidth = 4;
+      for (const x of [22, 50]) {
+        cc.beginPath();
+        cc.moveTo(x, 12);
+        cc.lineTo(x, 4);
+        cc.lineTo(36, 4);
+        cc.stroke();
+      }
+    }
+    box(cc, "#0f172a", 8, 8, 56, 56);
+    box(cc, look.frame, 10, 10, 52, 52);
+    for (const x of [12, 56]) for (const y of [12, 56]) box(cc, "#0f172a", x, y, 4, 4);
+    box(cc, "#334155", 14, 64, 12, 5);
+    box(cc, "#334155", 46, 64, 12, 5);
+    cc.fillStyle = "#0b1220";
+    cc.beginPath();
+    cc.arc(36, 36, 23, 0, Math.PI * 2);
+    cc.fill();
+
+    cc.save();
+    cc.translate(36, 36);
+    cc.rotate(t * look.speed * (overclockTimer > 0 ? 2 : 1));
+    cc.fillStyle = look.blade;
+    for (let i = 0; i < 5; i++) {
+      cc.rotate(Math.PI * 2 / 5);
+      cc.beginPath();
+      cc.moveTo(0, -4);
+      cc.quadraticCurveTo(5, -20, 15, -14);
+      cc.quadraticCurveTo(12, -5, 4, 0);
+      cc.closePath();
+      cc.fill();
+    }
+    cc.restore();
+
+    cc.fillStyle = look.hub;
+    cc.beginPath();
+    cc.arc(36, 36, 6, 0, Math.PI * 2);
+    cc.fill();
+    box(cc, Math.floor(t * 4) % 2 ? "#4ade80" : "#166534", 34, 60, 5, 3);
+    if (level >= 3) {
+      for (let i = 0; i < 7; i++) {
+        box(cc, "rgba(240,249,255,0.9)", 6 + (i * 23) % 60 + Math.sin(t * 2 + i) * 3, (t * 14 + i * 11) % 72, 3, 3);
+      }
+    }
+  }
+
+  window.drawDefender = (d, t) => {
+    drawCoolerAura(d, midX(d), midY(d));
+    if (d.type === "cooler") paintCooler(d.level || 1, t);
+    base.drawDefender(d, t);
+    if (!(d.freezeTimer > 0)) return;
+    const x = midX(d), y = midY(d);
+    ctx.save();
+    box(ctx, "rgba(127,29,29,0.5)", d.col * CELL_W + 6, d.row * CELL_H + 6, CELL_W - 12, CELL_H - 12);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(x, y - 6, 9, Math.PI, 0);
+    ctx.stroke();
+    box(ctx, "#facc15", x - 14, y - 6, 28, 22);
+    box(ctx, "#0f172a", x - 2, y, 4, 9);
+    ctx.restore();
+  };
+
+  // =====================================================
+  // 1. FIRMWARE FLASH ROULETTE
+  // =====================================================
+  window.startFirmwareFlash = () => {
+    if (mode !== "playing" || frozen()) return;
+    flash = { progress: 0, time: FLASH_TIME, spawn: 1.5, hurt: 0, threats: [] };
+    sfx.bossAlert();
+  };
+
+  function addThreat() {
+    const r = Math.random(), side = Math.random();
+    const kind = r < 0.45 ? "spark" : r < 0.7 ? "popup" : r < 0.85 ? "updater" : "phisher";
+    const bot = kind === "updater" || kind === "phisher";
+    const speed = kind === "spark" ? 190 : kind === "popup" ? 105 : 85;
+    flash.threats.push({
+      kind, bot, hp: bot ? 2 : 1, stun: 0,
+      x: side < 0.25 ? -30 : side < 0.5 ? W + 30 : rand(40, W - 40),
+      y: side < 0.5 ? rand(H * 0.5, H) : H + 30,
+      tx: rand(BAR.x + 20, BAR.x + BAR.w - 20),
+      speed: speed * (1 + 0.7 * (1 - flash.time / FLASH_TIME))
+    });
+  }
+
+  function endFlash(won) {
+    flash = null;
+    if (won) {
+      boost = true;
+      sfx.bossDown();
+      banner("FIRMWARE FLASHED! +50% SPEED THIS ROUND", 3);
+    } else {
+      post = 2;
+      playTone(880, 880, 0.5, "square", 0.08);
+      playTone(880, 880, 0.2, "square", 0.08, 0.7);
+    }
+  }
+
+  function updateFlash(dt) {
+    const f = flash;
+    f.time -= dt;
+    f.progress += 4 * dt;
+    f.hurt = Math.max(0, f.hurt - dt);
+    f.spawn -= dt;
+    if (f.spawn <= 0) {
+      addThreat();
+      f.spawn = 0.4 + 0.7 * Math.max(0, f.time / FLASH_TIME);
+    }
+    for (const t of f.threats) {
+      if (t.stun > 0) {
+        t.stun -= dt;
+        t.y += 260 * dt;
+        continue;
+      }
+      const dx = t.tx - t.x, dy = BAR.y + BAR.h - t.y, dist = Math.hypot(dx, dy) || 1;
+      t.x += dx / dist * t.speed * dt;
+      t.y += dy / dist * t.speed * dt;
+      if (Math.hypot(t.x - mouse.x, t.y - mouse.y) < SHIELD_R + 14) {
+        t.hp--;
+        t.stun = 0.35;
+        sfx.shieldHit();
+        addBits(t.x, t.y, 5, ["spark"], "#67e8f9");
+      } else if (dist < 12) {
+        if (t.bot) { endFlash(false); return; }
+        t.hp = 0;
+        f.progress = Math.max(0, f.progress - 6);
+        f.hurt = 0.3;
+        sfx.rackHit();
+      }
+    }
+    f.threats = f.threats.filter(t => t.hp > 0);
+    if (f.progress >= 100) endFlash(true);
+    else if (f.time <= 0) endFlash(false);
+  }
+
+  function dropBloatware() {
+    for (let i = 0; i < 3; i++) spawnEnemy("bloatware", pick(getActiveRows()), W - rand(10, 190));
+    addShake(8);
+    banner("FLASH FAILED! BLOATWARE INSTALLED", 2.5);
+  }
+
+  function drawThreat(t) {
+    const { x, y } = t;
+    if (t.kind === "spark") {
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      [[4, -16], [-9, 3], [-1, 3], [-4, 16], [9, -4], [1, -4]].forEach(([a, b]) => ctx.lineTo(x + a, y + b));
+      ctx.closePath();
+      ctx.fill();
+    } else if (t.kind === "popup") {
+      box(ctx, "#e2e8f0", x - 56, y - 20, 112, 40);
+      box(ctx, "#1668d8", x - 56, y - 20, 112, 12);
+      box(ctx, "#ef4444", x + 44, y - 18, 9, 8);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 13px Courier New";
+      ctx.fillText("REBOOT NOW?", x, y + 9);
+    } else {
+      const updater = t.kind === "updater";
+      const eye = updater ? "#4ade80" : "#ec4899";
+      box(ctx, updater ? "#1d4ed8" : "#581c87", x - 16, y - 16, 32, 30);
+      box(ctx, "#0f172a", x - 12, y - 10, 24, 9);
+      box(ctx, eye, x - 9, y - 8, 6, 5);
+      box(ctx, eye, x + 3, y - 8, 6, 5);
+      box(ctx, "#94a3b8", x - 12, y + 14, 7, 6);
+      box(ctx, "#94a3b8", x + 5, y + 14, 7, 6);
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "bold 10px Courier New";
+      ctx.fillText(updater ? "AUTO-UPDATER" : "ZERO-DAY PHISHER", x, y + 32);
+    }
+  }
+
+  function drawFlash() {
+    const f = flash;
+    box(ctx, "rgba(4,8,20,0.9)", 0, 0, W, H);
+    box(ctx, "#0f172a", BAR.x, BAR.y, BAR.w, BAR.h);
+    box(ctx, f.hurt > 0 ? "#ef4444" : "#4ade80", BAR.x, BAR.y, BAR.w * Math.min(1, f.progress / 100), BAR.h);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(BAR.x, BAR.y, BAR.w, BAR.h);
+    ctx.font = "bold 17px Courier New";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#020617";
+    const label = `FLASHING BIOS... ${Math.floor(f.progress)}%`;
+    ctx.strokeText(label, W / 2, BAR.y + 23);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(label, W / 2, BAR.y + 23);
+    ctx.font = "bold 13px Courier New";
+    ctx.fillStyle = "#fde047";
+    ctx.fillText(`DON'T PULL THE PLUG! ${Math.ceil(f.time)}s - BLOCK WITH YOUR UPS SHIELD`, W / 2, BAR.y + 54);
+    f.threats.forEach(drawThreat);
+
+    ctx.fillStyle = "rgba(56,189,248,0.2)";
+    ctx.strokeStyle = "#67e8f9";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, SHIELD_R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    box(ctx, "#1e293b", mouse.x - 16, mouse.y - 10, 32, 20);
+    box(ctx, "#1e293b", mouse.x + 16, mouse.y - 4, 4, 8);
+    box(ctx, "#4ade80", mouse.x - 13, mouse.y - 7, 26, 14);
+  }
+
+  function drawPost() {
+    box(ctx, Math.random() < 0.12 ? "#1e3a5f" : "#000", 0, 0, W, H);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "16px Courier New";
+    ctx.textAlign = "left";
+    ["HOMELAB BIOS v0.0.1-oops", "CPU: Probably", "Memory Test: 640K OK",
+     "Detecting UPS... NOT FOUND", "Firmware checksum: BAD",
+     "Installing bloatware... DONE", "Press F1 to regret everything_"]
+      .slice(0, 1 + Math.floor((2 - post) * 4))
+      .forEach((line, i) => ctx.fillText(line, 30, 46 + i * 28));
+  }
+
+  // =====================================================
+  // 2. CABLE SPAGHETTI TORNADO
+  // =====================================================
+  function modemScreech() {
+    if (!audioEnabled || !audioCtx) return;
+    [941, 1336, 770, 1209, 852].forEach((f, i) => playTone(f, f, 0.1, "sine", 0.08, i * 0.11));
+    playTone(2100, 2100, 0.6, "sine", 0.06, 0.6);
+    playTone(1200, 2400, 0.5, "square", 0.035, 1.2);
+    playTone(2400, 980, 0.7, "sawtooth", 0.03, 1.6);
+    const len = Math.floor(audioCtx.sampleRate * 1.6);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = rand(-1, 1) * (0.5 + 0.5 * Math.sin(i / 90));
+    const src = audioCtx.createBufferSource();
+    const filter = audioCtx.createBiquadFilter();
+    const gain = audioCtx.createGain();
+    src.buffer = buf;
+    filter.type = "bandpass";
+    filter.frequency.value = 1800;
+    gain.gain.value = 0.07;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    src.start(audioCtx.currentTime + 2.1);
+  }
+
+  window.triggerTornado = () => {
+    if (mode !== "playing" || frozen() || roundPhase === "cleared" || tornado || cooldown > 0) return;
+    if (uses <= 0) { banner("OUT OF CABLES - NO TORNADOES LEFT", 1.8); return; }
+    unlockAudio();
+    uses--;
+    cooldown = TORNADO_COOLDOWN;
+    tornado = { t: 0, x: -CELL_W, pop: 0, hit: new Set() };
+    modemScreech();
+    addShake(8);
+    banner("CABLE SPAGHETTI TORNADO!", 1.5);
+  };
+
+  function updateTornado(dt) {
+    const s = tornado;
+    s.t += dt;
+    s.x = -CELL_W + (s.t / TORNADO_TIME) * (W + CELL_W * 2);
+    s.pop -= dt;
+    if (s.pop <= 0) {
+      addBits(s.x, rand(0, H), 3, ["rj45", "zip"], "#facc15");
+      s.pop = 0.12;
+    }
+    for (const e of enemies) {
+      if (s.hit.has(e) || Math.abs(e.x - s.x) > CELL_W * 0.75) continue;
+      s.hit.add(e);
+      if (e.shield > 0) {
+        e.shield = 0;
+        sfx.shieldBreak();
+        spawnFloatText(e.x, e.y - 34, "SHIELD YANKED!", "#22d3ee", 13);
+      }
+      const rows = getActiveRows();
+      const others = rows.filter(r => r !== e.row);
+      e.row = pick(others.length ? others : rows);
+      throws.set(e, {
+        t: 0, x0: e.x, y0: e.y,
+        x1: Math.min(W + 24, e.x + 3 * CELL_W), y1: (e.row + 0.5) * CELL_H
+      });
+    }
+    if (s.t >= TORNADO_TIME) tornado = null;
+  }
+
+  function updateThrows(dt) {
+    for (const [e, m] of throws) {
+      if (!enemies.includes(e)) { throws.delete(e); continue; }
+      m.t = Math.min(1, m.t + dt / 0.6);
+      const k = 1 - Math.pow(1 - m.t, 3);
+      e.x = m.x0 + (m.x1 - m.x0) * k;
+      e.y = m.y0 + (m.y1 - m.y0) * k;
+      if (m.t >= 1) throws.delete(e);
+    }
+  }
+
+  function drawTornado() {
+    const colors = ["#38bdf8", "#facc15", "#ef4444", "#4ade80", "#1e293b", "#cbd5e1"];
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 28; i++) {
+      const k = i / 27, a = tornado.t * 14 + i * 0.9;
+      ctx.strokeStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.ellipse(tornado.x + Math.sin(tornado.t * 5 + k * 5) * 14, k * H,
+        CELL_W * (0.9 - k * 0.55), 13, Math.sin(a) * 0.25, a, a + 4.6);
+      ctx.stroke();
+    }
+  }
+
+  function syncTornadoBtn() {
+    const b = document.getElementById("tornadoBtn");
+    b.textContent = tornado ? "SPAGHETTI!!!" : uses <= 0 ? "TORNADO EMPTY (0)"
+      : cooldown > 0 ? `TORNADO ${Math.ceil(cooldown)}s (${uses})` : `TORNADO [T] (${uses})`;
+    const ready = tornado || (uses > 0 && cooldown <= 0);
+    b.style.background = ready ? "#a16207" : "#1e293b";
+    b.style.borderColor = ready ? "#fde047" : "#475569";
+  }
+
+  // =====================================================
+  // 3. WINDOWS UPDATE HIJACK
+  // =====================================================
+  window.startUpdateHijack = () => {
+    if (mode !== "playing" || frozen() || hijack || roundPhase === "cleared") return;
+    hijack = {
+      t: 0, clicks: 0, bx: W / 2, by: H / 2,
+      penguins: [0, 1, 2].map(i => ({
+        x: rand(0, W), y: H * (0.25 + i * 0.24), v: rand(90, 160) * (i % 2 ? -1 : 1), got: false
+      }))
+    };
+    playTone(440, 220, 0.4, "sine", 0.1);
+  };
+  const hijackTop = () => H * (1 - 0.92 * Math.min(1, hijack.t / 14));
+
+  function updateHijack(dt) {
+    const h = hijack;
+    h.t += dt;
+    h.bx = W * (0.5 + 0.38 * Math.sin(h.t * 0.9));
+    h.by = H * (0.52 + 0.3 * Math.sin(h.t * 1.37 + 1));
+    for (const p of h.penguins) {
+      p.x += p.v * dt;
+      if (p.x > W + 30) p.x = -30;
+      if (p.x < -30) p.x = W + 30;
+    }
+    if (roundPhase === "cleared") hijack = null;
+    else if (h.t > 24) {
+      hijack = null;
+      banner("UPDATE FAILED. UNDOING CHANGES...", 2);
+    }
+  }
+
+  function shatterHijack() {
+    const top = hijackTop();
+    for (let i = 0; i < 16; i++) addBits(rand(0, W), rand(top, H), 4, ["shard"], "#0284c7");
+    hijack = null;
+    shock = 1;
+    let killed = 0;
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      if (!isBloat(enemies[i])) continue;
+      spawnBurst(enemies[i].x, enemies[i].y, "#fb923c", 12);
+      enemies.splice(i, 1);
+      killed++;
+    }
+    const bonus = 75 + killed * 10;
+    watts += bonus;
+    for (let i = 0; i < 6; i++) spawnFloatText(rand(80, W - 80), rand(80, H - 60), "+W", "#facc15", 18);
+    sfx.shieldBreak();
+    sfx.bossDown();
+    addShake(12);
+    banner(`PROCESS KILLED! +${bonus}W`, 2);
+    syncHud();
+  }
+
+  function drawPenguin(x, y, step) {
+    box(ctx, "#0f172a", x - 12, y - 18, 24, 34);
+    box(ctx, "#f8fafc", x - 8, y - 6, 16, 20);
+    box(ctx, "#f8fafc", x - 7, y - 14, 5, 5);
+    box(ctx, "#f8fafc", x + 2, y - 14, 5, 5);
+    box(ctx, "#020617", x - 5, y - 12, 2, 3);
+    box(ctx, "#020617", x + 3, y - 12, 2, 3);
+    box(ctx, "#fb923c", x - 4, y - 8, 8, 4);
+    box(ctx, "#fb923c", x - 11, y + 15 + step, 9, 4);
+    box(ctx, "#fb923c", x + 2, y + 15 - step, 9, 4);
+  }
+
+  function drawHijack() {
+    const h = hijack, top = hijackTop();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, W, H - top);
+    ctx.clip();
+    box(ctx, "rgba(0,103,184,0.95)", 0, top, W, H - top);
+    ctx.fillStyle = "#fff";
+    for (let i = 0; i < 6; i++) {
+      const a = h.t * 4 + i * 0.5;
+      ctx.beginPath();
+      ctx.arc(W / 2 + Math.cos(a) * 22, top + 60 + Math.sin(a) * 22, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.font = "22px 'Segoe UI', sans-serif";
+    ctx.fillText("Getting Windows ready", W / 2, top + 118);
+    ctx.fillText(`Don't turn off your computer (${Math.min(99, 12 + Math.floor(h.t * 4))}%)`, W / 2, top + 148);
+    ctx.restore();
+
+    h.penguins.forEach(p => { if (!p.got) drawPenguin(p.x, p.y, Math.sin(h.t * 12) * 2); });
+    box(ctx, "#020617", h.bx - 58, h.by - 13, 116, 26);
+    ctx.strokeStyle = "#4ade80";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(h.bx - 58, h.by - 13, 116, 26);
+    ctx.fillStyle = "#4ade80";
+    ctx.font = "bold 11px Courier New";
+    ctx.fillText(`Sudo Kill -9 ${h.clicks}/${KILL_CLICKS}`, h.bx, h.by + 4);
+  }
+
+  function clickHijack() {
+    const p = hijack.penguins.find(q => !q.got && Math.hypot(q.x - mouse.x, q.y - mouse.y) < 30);
+    const onBtn = Math.abs(mouse.x - hijack.bx) < 64 && Math.abs(mouse.y - hijack.by) < 20;
+    if (!p && !onBtn) return false;
+    unlockAudio();
+    if (p) {
+      p.got = true;
+      addBits(p.x, p.y, 6, ["spark"], "#f8fafc");
+      sfx.refund();
+    } else {
+      hijack.clicks++;
+      sfx.deploy();
+    }
+    if (hijack.clicks >= KILL_CLICKS || hijack.penguins.every(q => q.got)) shatterHijack();
+    return true;
+  }
+
+  // =====================================================
+  // ROUNDS, RESTART, SAVE AND LOAD
+  // =====================================================
+  function setRoundMode() {
+    const ddos = round % 20 === 10;
+    roundMode = round === 3 || round === 9 || ddos ? "whack" : round === 6 ? "frenzy" : "standard";
+    moles = [];
+    moleSpawnTimer = 0.8;
+    whackKills = 0;
+    if (roundMode === "whack") {
+      whackGoal = round === 3 ? 14 : ddos ? 18 : 22;
+      blackoutActive = false;
+      blackoutAlpha = 0;
+      banner(ddos ? `ROUND ${round} — DDoS CLICKER! (SKIP GREEN)`
+        : `ROUND ${round} — WHACK-A-BOT! (CLICK ${whackGoal} BOTS)`, 3);
+    } else if (roundMode === "frenzy") {
+      banner(`ROUND ${round} — OVERCLOCKED FRENZY!`, 3);
+    }
+  }
+
+  function enableOverclockBtn() {
+    document.getElementById("overclockBtn").disabled = false;
+    updateOverclockBtn();
+  }
+
+  window.startNextRound = () => {
+    clearEvents();
+    base.next();
+    setRoundMode();
+    if (roundMode !== "whack") {
+      if (round >= 14 && (round - 14) % 3 === 0) hijackIn = 8;
+      if (round % 4 === 0) startFirmwareFlash();
+    }
+  };
+
+  window.resetGameData = () => {
+    clearEvents();
+    base.reset();
+    uses = TORNADO_USES;
+    cooldown = 0;
+    vpnUsesLeft = 3;
+    overclockUsesLeft = 2;
+    vpnActive = false;
+    vpnTimer = vpnCooldown = 0;
+    initLaneSweepers();
+    lastSweeperRestockRound = -1;
+    enableOverclockBtn();
+    updateVpnBtn();
+    syncTornadoBtn();
+  };
+
+  window.saveGameState = () => {
+    base.save();
+    try { localStorage.setItem(USES_KEY, String(uses)); } catch {}
+  };
+
+  window.loadGameState = () => {
+    base.load();
+    if (!localStorage.getItem("bareMetalDefenseSave")) return;
+    clearEvents();
+    const saved = parseInt(localStorage.getItem(USES_KEY), 10);
+    uses = Number.isFinite(saved) ? saved : TORNADO_USES;
+    cooldown = 0;
+    defenders = defenders.filter(d => d.type !== "jarvis");
+    wave = round;
+    roundPhase = "normal";
+    roundSpawnsLeft = 12 + round * 4;
+    finalWaveLeft = 0;
+    spawnTimer = 4.5;
+    lootShownForRound = -1;
+    document.getElementById("lootModal").style.display = "none";
+    setRoundMode();
+    enableOverclockBtn();
+    syncTornadoBtn();
+    syncHud();
+  };
+
+  window.triggerOverclock = () => { if (!frozen()) base.oc(); };
+  window.triggerVpnTunnel = () => { if (!frozen()) base.vpn(); };
+
+  // =====================================================
+  // INPUT
+  // =====================================================
+  function upgradeCooler(d) {
+    const x = midX(d), y = d.row * CELL_H + 30;
+    const next = COOLER_LEVELS[d.level || 1];
+    if (!next || watts < next.cost) {
+      sfx.error();
+      spawnFloatText(x, y, next ? `Need ${next.cost}W!` : "MAX LV!", next ? "#f87171" : "#facc15", 13);
+      return;
+    }
+    watts -= next.cost;
+    d.level = (d.level || 1) + 1;
+    d.maxHp += 40;
+    d.hp = Math.min(d.maxHp, d.hp + 40);
+    sfx.wave();
+    addShake(3);
+    spawnBurst(x, y + 20, "#00e5ff", 12);
+    spawnFloatText(x, y, next.tier.toUpperCase() + "!", "#00e5ff", 16);
+    syncHud();
+  }
+
+  function trackMouse(e) {
+    const r = canvas.getBoundingClientRect();
+    mouse.x = (e.clientX - r.left) * W / r.width;
+    mouse.y = (e.clientY - r.top) * H / r.height;
+  }
+  window.addEventListener("mousemove", trackMouse);
+
+  window.addEventListener("mousedown", e => {
+    if (e.target !== canvas || mode !== "playing") return;
+    trackMouse(e);
+    if (frozen()) { e.stopImmediatePropagation(); return; }
+    if (e.button !== 0) return;
+    if (hijack && clickHijack()) { e.stopImmediatePropagation(); return; }
+    if (roundPhase === "cleared" || (roundMode === "whack" && roundPhase === "normal")) return;
+
+    if (selectedType === "swap" || selectedType === "jarvis") {
+      // These two only work in the right-click code, so send it there
+      e.stopImmediatePropagation();
+      canvas.dispatchEvent(new MouseEvent("mousedown", {
+        button: 2, clientX: e.clientX, clientY: e.clientY
+      }));
+      return;
+    }
+
+    const col = Math.floor(mouse.x / CELL_W), row = Math.floor(mouse.y / CELL_H);
+    const d = defenders.find(u => u.row === row && u.col === col);
+    if (!d || (d.type !== "cooler" && d.type !== "jarvis")) return;
+    e.stopImmediatePropagation();
+    unlockAudio();
+    if (d.type === "cooler") upgradeCooler(d);
+  }, true);
+
+  window.addEventListener("keydown", e => {
+    const key = e.key.toLowerCase();
+    if (key === "l") e.stopImmediatePropagation(); // blocks the leftover HP cheat
+    if (key === "t" && !e.repeat) triggerTornado();
+  }, true);
+
+  // =====================================================
+  // MAIN UPDATE AND RENDER
+  // =====================================================
+  window.update = dt => {
+    if (mode !== "playing") { base.update(dt); return; }
+
+    for (const b of bits) {
+      b.life -= dt;
+      b.vy += 420 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.rot += b.vr * dt;
+    }
+    bits = bits.filter(b => b.life > 0);
+    if (shock > 0) {
+      shock += 1100 * dt;
+      if (shock > W) shock = 0;
+    }
+
+    if (frozen()) {
+      shakeMag = Math.max(0, shakeMag - dt * 28);
+      if (flash) updateFlash(dt);
+      else {
+        post = Math.max(0, post - dt);
+        if (post === 0) dropBloatware();
+      }
+      return;
+    }
+
+    if (boost) {
+      for (const d of defenders) if (d.type !== "jarvis") d.timer -= dt * 0.5;
+    }
+    const bloats = enemies.filter(e => e.type === "bloatware");
+    base.update(dt);
+    if (mode !== "playing") return;
+    for (const e of bloats) if (e.hp <= 0 && !enemies.includes(e)) splitBloat(e);
+
+    // Whack rounds skip the normal text cleanup, so do it here
+    if (roundMode === "whack" && roundPhase === "normal") {
+      for (const f of floatTexts) {
+        f.y -= 32 * dt;
+        f.life -= dt;
+      }
+      floatTexts = floatTexts.filter(f => f.life > 0);
+    }
+
+    cooldown = Math.max(0, cooldown - dt);
+    if (tornado) updateTornado(dt);
+    updateThrows(dt);
+    if (hijackIn > 0) {
+      hijackIn -= dt;
+      if (hijackIn <= 0) startUpdateHijack();
+    }
+    if (hijack) updateHijack(dt);
+    syncTornadoBtn();
+  };
+
+  function drawBit(b) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, b.life * 2);
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.rot);
+    if (b.kind === "rj45") {
+      box(ctx, "#bae6fd", -6, -8, 12, 16);
+      for (let i = -4; i <= 4; i += 2) box(ctx, "#ca8a04", i, -8, 1, 6);
+    } else if (b.kind === "zip") {
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, 5);
+      ctx.stroke();
+      box(ctx, b.color, 6, -3, 5, 5);
+    } else if (b.kind === "shard") {
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.moveTo(-b.size, b.size);
+      ctx.lineTo(b.size, b.size * 0.4);
+      ctx.lineTo(0, -b.size * 1.5);
+      ctx.fill();
+    } else box(ctx, b.color, -2, -2, 4, 4);
+    ctx.restore();
+  }
+
+  window.render = now => {
+    base.render(now);
+    if (mode !== "playing" && mode !== "paused") return;
+    ctx.save();
+    ctx.textAlign = "center";
+    if (boost) {
+      ctx.strokeStyle = `rgba(250,204,21,${0.55 + 0.3 * Math.sin(now * 0.01)})`;
+      ctx.lineWidth = 3;
+      for (const d of defenders) {
+        if (d.type !== "jarvis") ctx.strokeRect(d.col * CELL_W + 5, d.row * CELL_H + 5, CELL_W - 10, CELL_H - 10);
+      }
+    }
+    if (tornado) drawTornado();
+    if (hijack) drawHijack();
+    if (shock > 0) {
+      ctx.strokeStyle = "rgba(103,232,249,0.8)";
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, shock, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (flash) drawFlash();
+    bits.forEach(drawBit);
+    if (post > 0) drawPost();
+    ctx.restore();
+  };
+})();
+</script>
+</body>
+</html>
